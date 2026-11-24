@@ -125,7 +125,7 @@ def test_banco_da_versao_2_ganha_nf_e_of(tmp_path):
     """)
     with conexao:
         criar_tabelas(conexao)
-    assert versao(conexao) == 3
+    assert versao(conexao) >= 3
     conexao.close()
     with Repositorio.abrir(caminho) as repo:
         assert repo.listar_rncs()[0].nf == ""

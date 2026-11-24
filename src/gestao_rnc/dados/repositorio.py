@@ -2,6 +2,7 @@
 
 Toda gravação passa por `_escrita`: é recusada no modo consulta e "banco ocupado" vira aviso.
 Fase 0.1: lugar oficial do banco, data de implantação e trava de edição. Fase 0.2: as RNCs.
+Fase 0.3: devolução (RQ66). Fase 0.4: ação corretiva (8D).
 """
 
 import datetime
@@ -14,6 +15,9 @@ from pathlib import Path
 
 from gestao_rnc.dados.backup import fazer_backup_diario
 from gestao_rnc.dados.esquema import conectar, criar_tabelas
+from gestao_rnc.regras.acao_corretiva import NUMERO_INICIAL as AC_INICIAL
+from gestao_rnc.regras.acao_corretiva import SEIS_M, AcaoCorretiva, Tarefa
+from gestao_rnc.regras.acao_corretiva import conferir as conferir_acao
 from gestao_rnc.regras.devolucao import NUMERO_INICIAL as RRDM_INICIAL
 from gestao_rnc.regras.devolucao import Devolucao, Pesagem
 from gestao_rnc.regras.devolucao import conferir as conferir_devolucao
@@ -242,14 +246,16 @@ class Repositorio:
 
     # ---------------------------------------------------------------- RNCs (fase 0.2)
 
-    _CAMPOS = ("numero", "chegada", "cliente_parado", "nf", "of", "cliente", "operacao", "produto", "lote",
+    _CAMPOS = ("numero", "chegada", "cliente_parado", "nf", "of", "cliente", "operacao",
+               "produto", "lote",
                "quantidade_kg", "detectado_por", "origem", "defeito", "descricao", "disposicao",
                "aprovada_kg", "reprovada_kg", "teve_devolucao", "pdf", "lancado_por")
 
     @staticmethod
     def _valores(rnc: Rnc) -> tuple:
         return (rnc.numero, rnc.chegada.isoformat(timespec="minutes"), int(rnc.cliente_parado),
-                rnc.nf.strip(), rnc.of.strip(), limpo(rnc.cliente), rnc.operacao, rnc.produto.strip(), rnc.lote.strip(),
+                rnc.nf.strip(), rnc.of.strip(), limpo(rnc.cliente), rnc.operacao,
+                rnc.produto.strip(), rnc.lote.strip(),
                 rnc.quantidade_kg, rnc.detectado_por, rnc.origem, rnc.defeito,
                 rnc.descricao.strip(), rnc.disposicao, rnc.aprovada_kg, rnc.reprovada_kg,
                 int(rnc.teve_devolucao), rnc.pdf, rnc.lancado_por)
@@ -457,6 +463,186 @@ class Repositorio:
                     (devolucao.id, ordem, linha.nf_mg.strip(), linha.vol_of.strip(),
                      linha.bruto_kg, linha.tara_kg))
         return devolucao
+
+    # ---------------------------------------------------------------- ação corretiva (fase 0.4)
+
+    _CAMPOS_AC = ("titulo", "problema", "abrangencia", "contencao", "contencao_feita_em",
+                  "etapa_ocorrencia", "etapa_deteccao", "modo_falha", "causa_ocorrencia",
+                  "causa_deteccao", "padronizar_texto", "eficacia_texto", "eficacia_resultado",
+                  "encerrada_em")
+
+    @staticmethod
+    def _valores_ac(a: AcaoCorretiva) -> tuple:
+        def iso(valor):
+            if valor is None:
+                return None
+            if isinstance(valor, datetime.datetime):
+                return valor.isoformat(timespec="minutes")
+            return valor.isoformat()
+        return (a.titulo.strip(), a.problema.strip(), a.abrangencia.strip(), a.contencao.strip(),
+                iso(a.contencao_feita_em), a.etapa_ocorrencia, a.etapa_deteccao,
+                a.modo_falha.strip(), a.causa_ocorrencia.strip(), a.causa_deteccao.strip(),
+                a.padronizar_texto.strip(), a.eficacia_texto.strip(), a.eficacia_resultado,
+                iso(a.encerrada_em))
+
+    def proximo_ac(self, ano: int) -> str:
+        numeros = [n for (n,) in self._conexao.execute("SELECT numero FROM acao_corretiva")]
+        return proximo_numero(numeros, ano, self._metadado("numero_inicial_ac") or AC_INICIAL)
+
+    def _acao(self, linha: sqlite3.Row) -> AcaoCorretiva:
+        def dia(valor):
+            return datetime.date.fromisoformat(valor) if valor else None
+
+        def hora(valor):
+            return datetime.datetime.fromisoformat(valor) if valor else None
+        id_acao = linha["id"]
+        itens: dict[str, list[str]] = {}
+        for grupo, texto in self._conexao.execute(
+                "SELECT grupo, texto FROM acao_item WHERE acao_id = ? ORDER BY grupo, ordem",
+                (id_acao,)):
+            itens.setdefault(grupo, []).append(texto)
+        tarefas = [Tarefa(t["descricao"] or "", t["tipo"], t["responsavel"] or "", dia(t["prazo"]),
+                          t["custo"], dia(t["concluida_em"]))
+                   for t in self._conexao.execute(
+                       "SELECT * FROM acao_tarefa WHERE acao_id = ? ORDER BY ordem", (id_acao,))]
+        rncs = [r for (r,) in self._conexao.execute(
+            "SELECT rnc_id FROM acao_rnc WHERE acao_id = ? ORDER BY rnc_id", (id_acao,))]
+        return AcaoCorretiva(
+            rnc_ids=rncs, numero=linha["numero"], aberta_em=hora(linha["aberta_em"]),
+            titulo=linha["titulo"] or "", problema=linha["problema"] or "",
+            abrangencia=linha["abrangencia"] or "", equipe=itens.get("equipe", []),
+            contencao=linha["contencao"] or "",
+            contencao_feita_em=hora(linha["contencao_feita_em"]),
+            etapa_ocorrencia=linha["etapa_ocorrencia"], etapa_deteccao=linha["etapa_deteccao"],
+            modo_falha=linha["modo_falha"] or "",
+            ishikawa={m: itens[f"ishikawa:{m}"] for m, _ in SEIS_M if f"ishikawa:{m}" in itens},
+            porques_ocorrencia=itens.get("porque_ocorrencia", []),
+            porques_deteccao=itens.get("porque_deteccao", []),
+            causa_ocorrencia=linha["causa_ocorrencia"] or "",
+            causa_deteccao=linha["causa_deteccao"] or "", tarefas=tarefas,
+            padronizar=itens.get("padronizar", []),
+            padronizar_texto=linha["padronizar_texto"] or "",
+            eficacia_texto=linha["eficacia_texto"] or "",
+            eficacia_resultado=linha["eficacia_resultado"],
+            encerrada_em=dia(linha["encerrada_em"]), lancado_por=linha["lancado_por"] or "",
+            criado_em=hora(linha["criado_em"]), id=id_acao,
+            excluida_em=hora(linha["excluida_em"]), excluida_por=linha["excluida_por"])
+
+    def obter_acao(self, id_acao: int) -> AcaoCorretiva | None:
+        linha = self._conexao.execute(
+            "SELECT * FROM acao_corretiva WHERE id = ?", (id_acao,)).fetchone()
+        return self._acao(linha) if linha else None
+
+    def listar_acoes(self, lixeira: bool = False) -> list[AcaoCorretiva]:
+        """Mais novas primeiro. `lixeira=True` lista só as excluídas."""
+        filtro = "IS NOT NULL" if lixeira else "IS NULL"
+        linhas = self._conexao.execute(
+            f"SELECT * FROM acao_corretiva WHERE excluida_em {filtro} "
+            "ORDER BY aberta_em DESC, id DESC").fetchall()
+        return [self._acao(linha) for linha in linhas]
+
+    def acoes_da_rnc(self) -> dict[int, list[tuple[int, str]]]:
+        """rnc_id → [(id, número)] das ações fora da Lixeira (lista de RNCs e botão da RNC)."""
+        resultado: dict[int, list[tuple[int, str]]] = {}
+        for rnc_id, id_acao, numero in self._conexao.execute(
+                "SELECT ar.rnc_id, a.id, a.numero FROM acao_rnc ar "
+                "JOIN acao_corretiva a ON a.id = ar.acao_id "
+                "WHERE a.excluida_em IS NULL ORDER BY a.numero"):
+            resultado.setdefault(rnc_id, []).append((id_acao, numero))
+        return resultado
+
+    def nomes_pessoas(self) -> list[str]:
+        """Nomes já usados na equipe e como responsáveis (sugestões, grafia da maioria)."""
+        nomes = [n for (n,) in self._conexao.execute(
+            "SELECT texto FROM acao_item WHERE grupo = 'equipe' "
+            "UNION ALL SELECT responsavel FROM acao_tarefa WHERE responsavel <> ''")]
+        return sorted(grafias_preferidas(nomes).values(), key=chave)
+
+    @_escrita
+    def salvar_acao(self, acao: AcaoCorretiva,
+                    agora: datetime.datetime | None = None) -> AcaoCorretiva:
+        """Inclui (com o próximo AC livre) ou altera; as listas e tarefas são regravadas."""
+        erros = conferir_acao(acao)
+        if any(self.obter_rnc(rnc_id) is None for rnc_id in acao.rnc_ids):
+            erros.append("A ação está ligada a uma RNC que não existe mais.")
+        if erros:
+            raise ErroDeValidacao(erros)
+        agora = agora or datetime.datetime.now()
+        acao.aberta_em = acao.aberta_em or agora
+        with self._conexao:
+            self._conexao.execute("BEGIN IMMEDIATE")
+            if acao.id is None:
+                usados = [n for (n,) in self._conexao.execute(
+                    "SELECT numero FROM acao_corretiva")]
+                if not acao.numero or acao.numero in usados:
+                    acao.numero = proximo_numero(
+                        usados, acao.aberta_em.year,
+                        self._metadado("numero_inicial_ac") or AC_INICIAL)
+                colunas = ", ".join(("numero", "aberta_em") + self._CAMPOS_AC
+                                    + ("lancado_por", "criado_em"))
+                marcas = ", ".join("?" * (len(self._CAMPOS_AC) + 4))
+                cursor = self._conexao.execute(
+                    f"INSERT INTO acao_corretiva ({colunas}) VALUES ({marcas})",
+                    (acao.numero, acao.aberta_em.isoformat(timespec="minutes"))
+                    + self._valores_ac(acao)
+                    + (acao.lancado_por, agora.isoformat(timespec="seconds")))
+                acao.id, acao.criado_em = cursor.lastrowid, agora
+            else:
+                campos = ", ".join(f"{c} = ?" for c in ("aberta_em",) + self._CAMPOS_AC)
+                self._conexao.execute(
+                    f"UPDATE acao_corretiva SET {campos} WHERE id = ?",
+                    (acao.aberta_em.isoformat(timespec="minutes"),) + self._valores_ac(acao)
+                    + (acao.id,))
+            for tabela in ("acao_rnc", "acao_item", "acao_tarefa"):
+                self._conexao.execute(f"DELETE FROM {tabela} WHERE acao_id = ?", (acao.id,))
+            for rnc_id in dict.fromkeys(acao.rnc_ids):
+                self._conexao.execute("INSERT INTO acao_rnc VALUES (?, ?)", (acao.id, rnc_id))
+            grupos = {"equipe": acao.equipe, "padronizar": acao.padronizar,
+                      "porque_ocorrencia": acao.porques_ocorrencia,
+                      "porque_deteccao": acao.porques_deteccao}
+            grupos.update({f"ishikawa:{m}": textos for m, textos in acao.ishikawa.items()})
+            for grupo, textos in grupos.items():
+                # os porquês guardam a posição (o 3º continua 3º mesmo com o 2º vazio)
+                posicional = grupo.startswith("porque")
+                ordem = 0
+                for indice, texto in enumerate(textos):
+                    resto = any(t.strip() for t in textos[indice:])
+                    if texto.strip() or (posicional and resto):
+                        self._conexao.execute("INSERT INTO acao_item VALUES (?, ?, ?, ?)",
+                                              (acao.id, grupo, ordem, texto.strip()))
+                        ordem += 1
+            for ordem, tarefa in enumerate(t for t in acao.tarefas if not t.vazia()):
+                self._conexao.execute(
+                    "INSERT INTO acao_tarefa VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (acao.id, ordem, tarefa.descricao.strip(), tarefa.tipo,
+                     tarefa.responsavel.strip(),
+                     tarefa.prazo.isoformat() if tarefa.prazo else None, tarefa.custo,
+                     tarefa.concluida_em.isoformat() if tarefa.concluida_em else None))
+        return acao
+
+    @_escrita
+    def excluir_acao(self, id_acao: int, usuario: str,
+                     agora: datetime.datetime | None = None) -> None:
+        """Manda para a Lixeira (de onde se restaura)."""
+        agora = agora or datetime.datetime.now()
+        with self._conexao:
+            self._conexao.execute(
+                "UPDATE acao_corretiva SET excluida_em = ?, excluida_por = ? WHERE id = ?",
+                (agora.isoformat(timespec="seconds"), usuario, id_acao))
+
+    @_escrita
+    def restaurar_acao(self, id_acao: int) -> None:
+        with self._conexao:
+            self._conexao.execute("UPDATE acao_corretiva SET excluida_em = NULL, "
+                                  "excluida_por = NULL WHERE id = ?", (id_acao,))
+
+    @_escrita
+    def excluir_acao_permanente(self, id_acao: int) -> None:
+        """Apaga de vez (só o que já está na Lixeira; a tela pede confirmação)."""
+        with self._conexao:
+            self._conexao.execute(
+                "DELETE FROM acao_corretiva WHERE id = ? AND excluida_em IS NOT NULL",
+                (id_acao,))
 
     # ---------------------------------------------------------------- PDF digitalizado
 

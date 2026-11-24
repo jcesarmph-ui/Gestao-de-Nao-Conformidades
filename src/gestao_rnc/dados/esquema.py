@@ -1,13 +1,15 @@
 """Tabelas do banco (SQLite) e a conexão segura para pasta de rede.
 
 Fase 0.1: informações do banco (`metadados`) e a trava de edição. Fase 0.2 (versão 2): `rnc`.
-Fase 0.3 (versão 3): NF e OF na RNC, `devolucao` (RQ66) e `devolucao_pesagem`. A versão do esquema fica em `metadados`.
+Fase 0.3 (versão 3): NF e OF na RNC, `devolucao` (RQ66) e `devolucao_pesagem`.
+Fase 0.4 (versão 4): ação corretiva 8D (`acao_corretiva` e tabelas ligadas).
+A versão do esquema fica em `metadados`.
 """
 
 import sqlite3
 from pathlib import Path
 
-VERSAO_ESQUEMA = 3
+VERSAO_ESQUEMA = 4
 
 TABELAS = """
 CREATE TABLE IF NOT EXISTS metadados (
@@ -93,6 +95,60 @@ CREATE TABLE IF NOT EXISTS devolucao_pesagem (
     bruto_kg REAL,
     tara_kg REAL,
     PRIMARY KEY (devolucao_id, ordem)
+);
+-- Ação corretiva no método 8D (base: RQ22). Exclusão lógica como a RNC (vai para a Lixeira).
+CREATE TABLE IF NOT EXISTS acao_corretiva (
+    id INTEGER PRIMARY KEY,
+    numero TEXT NOT NULL UNIQUE,
+    aberta_em TEXT NOT NULL,
+    titulo TEXT,
+    problema TEXT,
+    abrangencia TEXT,
+    contencao TEXT,
+    contencao_feita_em TEXT,
+    etapa_ocorrencia TEXT,
+    etapa_deteccao TEXT,
+    modo_falha TEXT,
+    causa_ocorrencia TEXT,
+    causa_deteccao TEXT,
+    padronizar_texto TEXT,
+    eficacia_texto TEXT,
+    eficacia_resultado TEXT,
+    encerrada_em TEXT,
+    lancado_por TEXT,
+    criado_em TEXT NOT NULL,
+    excluida_em TEXT,
+    excluida_por TEXT
+);
+
+-- Uma ação pode juntar várias RNCs (ex.: oxidações repetidas do mesmo cliente).
+CREATE TABLE IF NOT EXISTS acao_rnc (
+    acao_id INTEGER NOT NULL REFERENCES acao_corretiva(id) ON DELETE CASCADE,
+    rnc_id INTEGER NOT NULL REFERENCES rnc(id) ON DELETE CASCADE,
+    PRIMARY KEY (acao_id, rnc_id)
+);
+
+-- Listas de texto da ação: equipe, itens a padronizar, porquês e espinhas do Ishikawa
+-- (grupo "ishikawa:Método" etc.).
+CREATE TABLE IF NOT EXISTS acao_item (
+    acao_id INTEGER NOT NULL REFERENCES acao_corretiva(id) ON DELETE CASCADE,
+    grupo TEXT NOT NULL,
+    ordem INTEGER NOT NULL,
+    texto TEXT NOT NULL,
+    PRIMARY KEY (acao_id, grupo, ordem)
+);
+
+-- Ações do D6 (o quê, tipo, responsável, prazo, custo em R$, concluída em).
+CREATE TABLE IF NOT EXISTS acao_tarefa (
+    acao_id INTEGER NOT NULL REFERENCES acao_corretiva(id) ON DELETE CASCADE,
+    ordem INTEGER NOT NULL,
+    descricao TEXT,
+    tipo TEXT,
+    responsavel TEXT,
+    prazo TEXT,
+    custo REAL,
+    concluida_em TEXT,
+    PRIMARY KEY (acao_id, ordem)
 );
 """
 
