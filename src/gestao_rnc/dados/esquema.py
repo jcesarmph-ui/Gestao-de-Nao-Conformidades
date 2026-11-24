@@ -3,13 +3,14 @@
 Fase 0.1: informações do banco (`metadados`) e a trava de edição. Fase 0.2 (versão 2): `rnc`.
 Fase 0.3 (versão 3): NF e OF na RNC, `devolucao` (RQ66) e `devolucao_pesagem`.
 Fase 0.4 (versão 4): ação corretiva 8D (`acao_corretiva` e tabelas ligadas).
+Fase 0.5 (versão 5): lições aprendidas (`licao`).
 A versão do esquema fica em `metadados`.
 """
 
 import sqlite3
 from pathlib import Path
 
-VERSAO_ESQUEMA = 4
+VERSAO_ESQUEMA = 5
 
 TABELAS = """
 CREATE TABLE IF NOT EXISTS metadados (
@@ -149,6 +150,23 @@ CREATE TABLE IF NOT EXISTS acao_tarefa (
     custo REAL,
     concluida_em TEXT,
     PRIMARY KEY (acao_id, ordem)
+);
+
+-- Lição aprendida (pode vir de uma ação corretiva). Exclusão lógica (Lixeira).
+CREATE TABLE IF NOT EXISTS licao (
+    id INTEGER PRIMARY KEY,
+    titulo TEXT NOT NULL,
+    defeito TEXT,
+    acao_id INTEGER REFERENCES acao_corretiva(id) ON DELETE SET NULL,
+    data TEXT,
+    o_que_aconteceu TEXT,
+    causa TEXT,
+    aprendizado TEXT,
+    o_que_mudou TEXT,
+    autor TEXT,
+    criado_em TEXT NOT NULL,
+    excluida_em TEXT,
+    excluida_por TEXT
 );
 """
 

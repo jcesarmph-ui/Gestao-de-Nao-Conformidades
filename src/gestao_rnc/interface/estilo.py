@@ -58,7 +58,7 @@ QGroupBox {{ font-weight: bold; background: {caixa}; border: 1px solid {borda};
              border-radius: 6px; margin-top: 12px; padding: 8px 8px 4px 8px; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: {titulo}; }}
 QGroupBox QLabel {{ font-weight: normal; }}
-QLineEdit, QComboBox, QDateEdit, QPlainTextEdit {{ background: {campo};
+QLineEdit, QComboBox, QDateEdit, QPlainTextEdit, QTextBrowser {{ background: {campo};
     border: 1px solid {campo_borda};
     border-radius: 4px; padding: 6px; color: {texto_campo}; selection-background-color: {selecao};
     selection-color: {selecao_texto}; }}

@@ -34,6 +34,7 @@ from gestao_rnc.interface.componentes import BotaoCalendario, CampoComSugestoes
 from gestao_rnc.interface.estilo import estilo
 from gestao_rnc.interface.janela_acao import JanelaAcao
 from gestao_rnc.interface.janela_devolucao import JanelaDevolucao
+from gestao_rnc.interface.janela_licao import JanelaLicoesDoDefeito
 from gestao_rnc.interface.tema_icones import por_icone
 from gestao_rnc.regras.acao_corretiva import motivos_para_abrir
 from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
@@ -165,11 +166,17 @@ class JanelaRnc(QDialog):
         self.campo_descricao = QPlainTextEdit()
         self.campo_descricao.setPlaceholderText("O que foi visto, em poucas palavras")
         self.campo_descricao.setFixedHeight(90)
+        # Fase 0.5: lições aprendidas do defeito escolhido (só aparece quando existem)
+        self.botao_licoes = QPushButton(objectName="licoes")
+        self.botao_licoes.setToolTip("O que já aprendemos com este defeito em outras RNCs.")
+        self.botao_licoes.clicked.connect(self.ver_licoes)
+        self.botao_licoes.hide()
         problema = self._caixa("Problema", [
             ("Detectado por", self.campo_detectado),
             ("Origem", self.campo_origem),
             ("Defeito", self.campo_defeito),
             ("Descrição", self.campo_descricao),
+            ("", self.botao_licoes),
         ])
 
         # --- Decisão
@@ -268,6 +275,9 @@ class JanelaRnc(QDialog):
         self.campo_devolucao.toggled.connect(self._mostrar_devolucao)
         self._mostrar_devolucao()
         self.ultima_acao = None
+        self.ultimas_licoes = None
+        self.campo_defeito.currentIndexChanged.connect(self._mostrar_licoes)
+        self._mostrar_licoes()
         for campo in (self.campo_detectado, self.campo_defeito):
             campo.currentIndexChanged.connect(self._mostrar_acao)
         self.campo_cliente.textChanged.connect(self._mostrar_acao)
@@ -469,6 +479,25 @@ class JanelaRnc(QDialog):
         self.ultima_devolucao = ficha
         ficha.exec()
         self._mostrar_devolucao()
+
+    # --- Lições aprendidas (fase 0.5) -------------------------------------------------------
+
+    def _mostrar_licoes(self, *_args) -> None:
+        defeito = self.campo_defeito.currentData()
+        quantas = len(self.repo.listar_licoes(defeito=defeito)) if defeito else 0
+        self.botao_licoes.setText(
+            f"📘 {quantas} lição aprendida sobre este defeito — ver" if quantas == 1
+            else f"📘 {quantas} lições aprendidas sobre este defeito — ver")
+        self.botao_licoes.setVisible(quantas > 0)
+
+    def ver_licoes(self) -> None:
+        defeito = self.campo_defeito.currentData()
+        if not defeito:
+            return
+        janela = JanelaLicoesDoDefeito(self.repo.listar_licoes(defeito=defeito), defeito,
+                                       parent=self)
+        self.ultimas_licoes = janela
+        janela.exec()
 
     # --- Ação corretiva (fase 0.4) ----------------------------------------------------------
 

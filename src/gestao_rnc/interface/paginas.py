@@ -1,5 +1,5 @@
 """Páginas do menu lateral com listas: RNCs (com pesquisa e "+ NOVA RNC"), Ações corretivas
-(fase 0.4) e Lixeira (RNCs e ações).
+(fase 0.4), Lições aprendidas (fase 0.5) e Lixeira (RNCs, ações e lições).
 
 Lista no padrão do usuário: a linha inteira é clicável e sempre abre o item (usa o clique, não
 a mudança de seleção). No modo consulta os botões de mudar somem.
@@ -20,12 +20,14 @@ from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
 from gestao_rnc.interface.componentes import celula, tabela_somente_leitura
 from gestao_rnc.interface.estilo import CORES
 from gestao_rnc.interface.janela_acao import JanelaAcao
+from gestao_rnc.interface.janela_licao import JanelaLicao
 from gestao_rnc.interface.janela_rnc import JanelaRnc
 from gestao_rnc.interface.tema_icones import lupa, por_icone
 from gestao_rnc.regras.acao_corretiva import AcaoCorretiva, situacao, verificar_eficacia_em
 from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
 from gestao_rnc.regras.codigos import defeito_por_extenso
 from gestao_rnc.regras.devolucao import numero_por_extenso
+from gestao_rnc.regras.licao import Licao
 from gestao_rnc.regras.padronizacao import chave
 from gestao_rnc.regras.rnc import Rnc, kg_para_tela
 
@@ -230,6 +232,100 @@ class PaginaAcoes(QWidget):
             self.mudou.emit()
 
 
+COLUNAS_LICOES = ["Data", "Título", "Defeito", "O que aprendemos", "Ação corretiva"]
+
+
+class PaginaLicoes(QWidget):
+    """Lições aprendidas, das mais novas para as mais antigas (fase 0.5)."""
+
+    mudou = Signal()
+
+    def __init__(self, repo: Repositorio, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.repo = repo
+        self.pode_editar = True
+        self.licoes: list[Licao] = []
+        self.numeros_acao: dict[int, str] = {}
+        self.ultima_ficha: JanelaLicao | None = None
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 14, 0, 0)
+        topo = QHBoxLayout()
+        self.pesquisa = QLineEdit(placeholderText="Pesquisar título, defeito, texto, AC")
+        self.pesquisa.setMinimumWidth(420)
+        lupa(self.pesquisa, CORES["dica"])
+        self.pesquisa.textChanged.connect(self.preencher)
+        topo.addWidget(self.pesquisa)
+        self.contagem = QLabel(objectName="dica")
+        topo.addWidget(self.contagem)
+        topo.addStretch(1)
+        self.botao_nova = QPushButton("NOVA LIÇÃO", objectName="principal")
+        self.botao_nova.setStyleSheet("font-size: 15pt; padding: 10px 26px;")
+        por_icone(self.botao_nova, "add", "#ffffff")
+        self.botao_nova.clicked.connect(lambda: self.abrir(None))
+        topo.addWidget(self.botao_nova)
+        coluna.addLayout(topo)
+        coluna.addWidget(QLabel(
+            "Lição aprendida = o que a empresa aprendeu com um problema, para não errar de novo. "
+            "Ela aparece na RNC de quem lançar o mesmo defeito.", objectName="dica",
+            wordWrap=True))
+        self.tabela = tabela_somente_leitura(COLUNAS_LICOES)
+        self.tabela.cellClicked.connect(lambda linha, _c: self.abrir_linha(linha))
+        coluna.addWidget(self.tabela, 1)
+        self.vazio = QLabel("Nenhuma lição aprendida ainda.", objectName="dica",
+                            alignment=Qt.AlignCenter)
+        coluna.addWidget(self.vazio)
+        self.atualizar()
+
+    def _linha(self, licao: Licao) -> list[str]:
+        resumo = " ".join(licao.aprendizado.split())
+        if len(resumo) > 75:
+            resumo = resumo[:72] + "…"
+        numero = self.numeros_acao.get(licao.acao_id)
+        return [f"{licao.data:%d/%m/%Y}" if licao.data else "", licao.titulo,
+                defeito_por_extenso(licao.defeito), resumo, numero_ac(numero) if numero else ""]
+
+    def atualizar(self) -> None:
+        self.licoes = self.repo.listar_licoes()
+        self.numeros_acao = {a.id: a.numero for a in self.repo.listar_acoes()
+                             + self.repo.listar_acoes(lixeira=True)}
+        self.preencher()
+
+    def visiveis(self) -> list[Licao]:
+        procurado = chave(self.pesquisa.text())
+        if not procurado:
+            return self.licoes
+        return [li for li in self.licoes if procurado in chave(" ".join(
+            self._linha(li) + [li.aprendizado, li.o_que_aconteceu, li.causa, li.o_que_mudou]))]
+
+    def preencher(self) -> None:
+        visiveis = self.visiveis()
+        self.tabela.setRowCount(len(visiveis))
+        for numero, licao in enumerate(visiveis):
+            for coluna, texto in enumerate(self._linha(licao)):
+                self.tabela.setItem(numero, coluna, celula(texto, licao.id))
+        total = len(self.licoes)
+        self.contagem.setText(f"{len(visiveis)} de {total}" if len(visiveis) != total
+                              else f"{total} " + ("lição" if total == 1 else "lições"))
+        self.vazio.setVisible(total == 0)
+        self.tabela.setVisible(total > 0)
+
+    def definir_modo(self, pode_editar: bool) -> None:
+        self.pode_editar = pode_editar
+        self.botao_nova.setVisible(pode_editar)
+
+    def abrir_linha(self, linha: int) -> None:
+        item = self.tabela.item(linha, 0)
+        if item is not None:
+            self.abrir(self.repo.obter_licao(item.data(Qt.UserRole)))
+
+    def abrir(self, licao: Licao | None) -> None:
+        ficha = JanelaLicao(self.repo, licao, self.pode_editar, parent=self)
+        self.ultima_ficha = ficha
+        if ficha.exec():
+            self.atualizar()
+            self.mudou.emit()
+
+
 class PaginaLixeira(QWidget):
     """RNCs e ações corretivas excluídas: restaurar ou apagar de vez (com confirmação)."""
 
@@ -268,6 +364,10 @@ class PaginaLixeira(QWidget):
         linhas += [(("acao", a.id), ["Ação corretiva", numero_ac(a.numero), a.titulo, "",
                                       a.excluida_em, a.excluida_por])
                    for a in self.repo.listar_acoes(lixeira=True)]
+        linhas += [(("licao", li.id), ["Lição aprendida", "", li.titulo,
+                                        defeito_por_extenso(li.defeito), li.excluida_em,
+                                        li.excluida_por])
+                   for li in self.repo.listar_licoes(lixeira=True)]
         linhas.sort(key=lambda par: par[1][4], reverse=True)  # mais recentes primeiro
         self.tabela.setRowCount(len(linhas))
         for linha, (dado, textos) in enumerate(linhas):
@@ -294,8 +394,9 @@ class PaginaLixeira(QWidget):
             return None
         item = self.tabela.item(linha, 0)
         numero = self.tabela.item(linha, 1).text()
-        return item.data(Qt.UserRole), (f"RNC {numero}" if item.text() == "RNC"
-                                        else f"ação {numero}")
+        nomes = {"RNC": f"RNC {numero}", "Ação corretiva": f"ação {numero}"}
+        titulo = self.tabela.item(linha, 2).text()
+        return item.data(Qt.UserRole), nomes.get(item.text(), f"lição \"{titulo}\"")
 
     def _mostrar_erro(self, texto: str) -> None:
         self.erro.setText(f"✖ {texto}" if texto else "")
@@ -307,7 +408,8 @@ class PaginaLixeira(QWidget):
             return
         try:
             tipo, id_item = escolhida[0]
-            (self.repo.restaurar_rnc if tipo == "rnc" else self.repo.restaurar_acao)(id_item)
+            {"rnc": self.repo.restaurar_rnc, "acao": self.repo.restaurar_acao,
+             "licao": self.repo.restaurar_licao}[tipo](id_item)
         except ErroDeValidacao as erro:
             self._mostrar_erro(" ".join(erro.mensagens))
             return
@@ -325,8 +427,9 @@ class PaginaLixeira(QWidget):
             return
         try:
             tipo, id_item = escolhida[0]
-            (self.repo.excluir_rnc_permanente if tipo == "rnc"
-             else self.repo.excluir_acao_permanente)(id_item)
+            {"rnc": self.repo.excluir_rnc_permanente,
+             "acao": self.repo.excluir_acao_permanente,
+             "licao": self.repo.excluir_licao_permanente}[tipo](id_item)
         except ErroDeValidacao as erro:
             self._mostrar_erro(" ".join(erro.mensagens))
             return

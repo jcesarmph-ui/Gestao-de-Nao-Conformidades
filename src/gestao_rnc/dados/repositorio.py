@@ -2,7 +2,7 @@
 
 Toda gravação passa por `_escrita`: é recusada no modo consulta e "banco ocupado" vira aviso.
 Fase 0.1: lugar oficial do banco, data de implantação e trava de edição. Fase 0.2: as RNCs.
-Fase 0.3: devolução (RQ66). Fase 0.4: ação corretiva (8D).
+Fase 0.3: devolução (RQ66). Fase 0.4: ação corretiva (8D). Fase 0.5: lições aprendidas.
 """
 
 import datetime
@@ -21,6 +21,8 @@ from gestao_rnc.regras.acao_corretiva import conferir as conferir_acao
 from gestao_rnc.regras.devolucao import NUMERO_INICIAL as RRDM_INICIAL
 from gestao_rnc.regras.devolucao import Devolucao, Pesagem
 from gestao_rnc.regras.devolucao import conferir as conferir_devolucao
+from gestao_rnc.regras.licao import Licao
+from gestao_rnc.regras.licao import conferir as conferir_licao
 from gestao_rnc.regras.numeracao import proximo_numero, separar
 from gestao_rnc.regras.padronizacao import chave, grafias_preferidas, limpo
 from gestao_rnc.regras.rnc import Rnc, conferir
@@ -643,6 +645,91 @@ class Repositorio:
             self._conexao.execute(
                 "DELETE FROM acao_corretiva WHERE id = ? AND excluida_em IS NOT NULL",
                 (id_acao,))
+
+    # ---------------------------------------------------------------- lições (fase 0.5)
+
+    _CAMPOS_LICAO = ("titulo", "defeito", "acao_id", "data", "o_que_aconteceu", "causa",
+                     "aprendizado", "o_que_mudou", "autor")
+
+    @staticmethod
+    def _licao(linha: sqlite3.Row) -> Licao:
+        def hora(valor):
+            return datetime.datetime.fromisoformat(valor) if valor else None
+        return Licao(
+            titulo=linha["titulo"], defeito=linha["defeito"], acao_id=linha["acao_id"],
+            data=datetime.date.fromisoformat(linha["data"]) if linha["data"] else None,
+            o_que_aconteceu=linha["o_que_aconteceu"] or "", causa=linha["causa"] or "",
+            aprendizado=linha["aprendizado"] or "", o_que_mudou=linha["o_que_mudou"] or "",
+            autor=linha["autor"] or "", criado_em=hora(linha["criado_em"]), id=linha["id"],
+            excluida_em=hora(linha["excluida_em"]), excluida_por=linha["excluida_por"])
+
+    def obter_licao(self, id_licao: int) -> Licao | None:
+        linha = self._conexao.execute(
+            "SELECT * FROM licao WHERE id = ?", (id_licao,)).fetchone()
+        return self._licao(linha) if linha else None
+
+    def listar_licoes(self, lixeira: bool = False, defeito: str | None = None) -> list[Licao]:
+        """Mais novas primeiro; `defeito` filtra (para mostrar na RNC)."""
+        sql = "SELECT * FROM licao WHERE excluida_em " + ("IS NOT NULL" if lixeira else "IS NULL")
+        parametros: tuple = ()
+        if defeito:
+            sql += " AND defeito = ?"
+            parametros = (defeito,)
+        sql += " ORDER BY data DESC, id DESC"
+        return [self._licao(linha) for linha in self._conexao.execute(sql, parametros)]
+
+    def licoes_da_acao(self, id_acao: int) -> list[Licao]:
+        return [self._licao(linha) for linha in self._conexao.execute(
+            "SELECT * FROM licao WHERE acao_id = ? AND excluida_em IS NULL ORDER BY id",
+            (id_acao,))]
+
+    @_escrita
+    def salvar_licao(self, licao: Licao, agora: datetime.datetime | None = None) -> Licao:
+        erros = conferir_licao(licao)
+        if erros:
+            raise ErroDeValidacao(erros)
+        agora = agora or datetime.datetime.now()
+        licao.data = licao.data or agora.date()
+        valores = (licao.titulo.strip(), licao.defeito, licao.acao_id, licao.data.isoformat(),
+                   licao.o_que_aconteceu.strip(), licao.causa.strip(),
+                   licao.aprendizado.strip(), licao.o_que_mudou.strip(), licao.autor)
+        with self._conexao:
+            if licao.id is None:
+                colunas = ", ".join(self._CAMPOS_LICAO + ("criado_em",))
+                marcas = ", ".join("?" * (len(self._CAMPOS_LICAO) + 1))
+                cursor = self._conexao.execute(
+                    f"INSERT INTO licao ({colunas}) VALUES ({marcas})",
+                    valores + (agora.isoformat(timespec="seconds"),))
+                licao.id, licao.criado_em = cursor.lastrowid, agora
+            else:
+                campos = ", ".join(f"{c} = ?" for c in self._CAMPOS_LICAO)
+                self._conexao.execute(f"UPDATE licao SET {campos} WHERE id = ?",
+                                      valores + (licao.id,))
+        return licao
+
+    @_escrita
+    def excluir_licao(self, id_licao: int, usuario: str,
+                      agora: datetime.datetime | None = None) -> None:
+        """Manda para a Lixeira (de onde se restaura)."""
+        agora = agora or datetime.datetime.now()
+        with self._conexao:
+            self._conexao.execute(
+                "UPDATE licao SET excluida_em = ?, excluida_por = ? WHERE id = ?",
+                (agora.isoformat(timespec="seconds"), usuario, id_licao))
+
+    @_escrita
+    def restaurar_licao(self, id_licao: int) -> None:
+        with self._conexao:
+            self._conexao.execute(
+                "UPDATE licao SET excluida_em = NULL, excluida_por = NULL WHERE id = ?",
+                (id_licao,))
+
+    @_escrita
+    def excluir_licao_permanente(self, id_licao: int) -> None:
+        """Apaga de vez (só o que já está na Lixeira; a tela pede confirmação)."""
+        with self._conexao:
+            self._conexao.execute(
+                "DELETE FROM licao WHERE id = ? AND excluida_em IS NOT NULL", (id_licao,))
 
     # ---------------------------------------------------------------- PDF digitalizado
 

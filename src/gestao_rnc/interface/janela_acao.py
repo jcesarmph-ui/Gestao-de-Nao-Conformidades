@@ -38,6 +38,7 @@ from gestao_rnc.interface.componentes import CampoComSugestoes
 from gestao_rnc.interface.estilo import CORES, estilo
 from gestao_rnc.interface.ishikawa import DiagramaIshikawa
 from gestao_rnc.interface.janela_devolucao import CampoData, _data_do_texto, _data_para_tela
+from gestao_rnc.interface.janela_licao import JanelaLicao
 from gestao_rnc.interface.tema_icones import por_icone
 from gestao_rnc.regras.acao_corretiva import (
     AJUDA,
@@ -59,6 +60,7 @@ from gestao_rnc.regras.acao_corretiva import (
     verificar_eficacia_em,
 )
 from gestao_rnc.regras.codigos import DEFEITOS, defeito_por_extenso
+from gestao_rnc.regras.licao import da_acao
 from gestao_rnc.regras.rnc import Rnc
 
 ESCOLHA = "— escolha —"
@@ -182,7 +184,9 @@ class JanelaAcao(QDialog):
         principal.addLayout(botoes)
 
         self._preencher(acao)
+        self.ultima_licao = None
         self._aplicar_modo()
+        self._mostrar_licao()
         self._ligar_atualizacoes()
         self._atualizar()
 
@@ -347,8 +351,54 @@ class JanelaAcao(QDialog):
             ("Verificação", self.campo_eficacia),
             ("Resultado", self.campo_resultado),
             ("Encerrada em", self.campo_encerrada)]))
+        # Fase 0.5: o que se aprendeu vira lição aprendida (aparece nas RNCs do mesmo defeito)
+        self.botao_licao = QPushButton("Registrar lição aprendida")
+        self.botao_licao.setToolTip("Guarda o que se aprendeu com esta ação; ela aparece para "
+                                    "quem lançar uma RNC com o mesmo defeito.")
+        self.botao_licao.clicked.connect(self.abrir_licao)
+        linha_licao = QHBoxLayout()
+        linha_licao.addWidget(self.botao_licao)
+        linha_licao.addStretch(1)
+        coluna.addLayout(linha_licao)
         coluna.addStretch(1)
         return aba
+
+    def _licoes(self) -> list:
+        return self.repo.licoes_da_acao(self.acao.id) if self.acao.id else []
+
+    def _mostrar_licao(self) -> None:
+        licoes = self._licoes()
+        self.botao_licao.setText("Abrir lição aprendida" if licoes
+                                 else "Registrar lição aprendida")
+        self.botao_licao.setVisible(self.pode_editar or bool(licoes))
+
+    def abrir_licao(self) -> None:
+        """Abre a lição desta ação ou cria uma já preenchida (a ação é gravada antes)."""
+        if self.pode_editar:
+            acao, erros = self.ler()
+            erros += [e for e in conferir(acao) if e not in erros]
+            if erros:
+                self.mostrar_erros(erros)
+                return
+            try:
+                self.acao = self.repo.salvar_acao(acao)
+            except ErroDeValidacao as erro:
+                self.mostrar_erros(erro.mensagens)
+                return
+            self.rotulo_numero.setText(numero_por_extenso(self.acao.numero))
+            self.botao_excluir.setVisible(True)
+        licoes = self._licoes()
+        if licoes:
+            licao = licoes[0]
+        else:
+            rncs = [self.repo.obter_rnc(i) for i in self.acao.rnc_ids]
+            defeitos = [r.defeito for r in rncs if r and r.defeito]
+            licao = da_acao(self.acao, max(set(defeitos), key=defeitos.count) if defeitos
+                            else None, getpass.getuser(), datetime.date.today())
+        ficha = JanelaLicao(self.repo, licao, self.pode_editar, parent=self)
+        self.ultima_licao = ficha
+        ficha.exec()
+        self._mostrar_licao()
 
     # --- Preencher e ler ---------------------------------------------------------------------
 
