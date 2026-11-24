@@ -109,9 +109,6 @@ class JanelaRnc(QDialog):
         self.rotulo_prazo = QLabel(objectName="dica")
         self.rotulo_prazo.setToolTip("4 horas úteis desde a chegada (2 h com o cliente parado). "
                                      "Horário útil: segunda a sexta, 7h–12h e 13h–17h.")
-        self.campo_no_prazo = QCheckBox("Avaliado dentro do prazo")
-        self.campo_no_prazo.setToolTip("Marque quando o material foi medido/inspecionado no "
-                                       "prazo. Vale o que for marcado.")
         lancado = rnc.lancado_por if rnc else getpass.getuser()
         quando = f" em {rnc.criado_em:%d/%m/%Y %H:%M}" if rnc and rnc.criado_em else ""
         identificacao = self._caixa("Identificação", [
@@ -119,7 +116,6 @@ class JanelaRnc(QDialog):
             ("Chegada / abertura", linha_chegada),
             ("Cliente parado?", self.campo_parado),
             ("Prazo para avaliar", self.rotulo_prazo),
-            ("Avaliação", self.campo_no_prazo),
             ("Lançado por", QLabel(f"{lancado}{quando}", objectName="dica")),
         ])
 
@@ -263,7 +259,6 @@ class JanelaRnc(QDialog):
         self.campo_aprovada.setText(kg_para_tela(rnc.aprovada_kg))
         self.campo_reprovada.setText(kg_para_tela(rnc.reprovada_kg))
         self.campo_devolucao.setChecked(rnc.teve_devolucao)
-        self.campo_no_prazo.setChecked(rnc.avaliado_no_prazo)
         self.aviso_cliente.hide()
 
     def ler(self) -> tuple[Rnc, list[str]]:
@@ -294,7 +289,6 @@ class JanelaRnc(QDialog):
             aprovada_kg=quantidades["Quantidade aprovada"],
             reprovada_kg=quantidades["Quantidade reprovada"],
             teve_devolucao=self.campo_devolucao.isChecked(),
-            avaliado_no_prazo=self.campo_no_prazo.isChecked(),
             pdf=base.pdf if base else None,
             lancado_por=base.lancado_por if base else getpass.getuser(),
             criado_em=base.criado_em if base else None, id=base.id if base else None)
@@ -376,7 +370,7 @@ class JanelaRnc(QDialog):
         self.campo_descricao.setReadOnly(not pode)
         for campo in (self.campo_operacao, self.campo_detectado, self.campo_origem,
                       self.campo_defeito, self.campo_disposicao, self.campo_parado,
-                      self.campo_devolucao, self.campo_no_prazo):
+                      self.campo_devolucao):
             campo.setEnabled(pode)
         for botao in (self.botao_salvar, self.botao_pdf, self.botao_calendario):
             botao.setVisible(pode)

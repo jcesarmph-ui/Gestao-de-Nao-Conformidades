@@ -1,7 +1,7 @@
 """A RNC (registro de não conformidade de produto) e a conferência antes de salvar.
 
 O prazo de avaliação (4 h úteis, 2 h com o cliente parado) está em `regras/prazos.py` e é só
-informativo; quem avalia marca "Avaliado dentro do prazo" (vale o que a pessoa marcar).
+informativo (só mostra até quando, não bloqueia nada).
 """
 
 import datetime
@@ -28,7 +28,6 @@ class Rnc:
     aprovada_kg: float | None = None
     reprovada_kg: float | None = None
     teve_devolucao: bool = False
-    avaliado_no_prazo: bool = False
     pdf: str | None = None
     lancado_por: str = ""
     criado_em: datetime.datetime | None = None

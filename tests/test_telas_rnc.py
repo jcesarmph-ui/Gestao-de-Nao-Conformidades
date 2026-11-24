@@ -44,12 +44,9 @@ def test_salvar_so_com_data_e_cliente(app, repo, monkeypatch):
     ficha = JanelaRnc(repo, agora=AGORA)
     ficha.campo_cliente.setText("cliente alfa")
     ficha.campo_quantidade.setText("1.500")
-    ficha.campo_chegada.setText("01/01/2026 08:00")  # prazo já passou: marcar vale igual
-    ficha.campo_no_prazo.setChecked(True)
     assert ficha.salvar()
     salva = repo.obter_rnc(ficha.rnc.id)
     assert salva.numero == "129/26" and salva.quantidade_kg == 1500
-    assert salva.avaliado_no_prazo
 
 
 def test_erros_em_vermelho_sem_salvar(app, repo):
