@@ -1,19 +1,19 @@
-"""Janela principal: cabeçalho no padrão MG, abas e a trava de edição para uso em rede.
+"""Janela principal: menu lateral (identidade do GestaoRNC), páginas e a trava de edição.
 
 A trava segue o SistemaCalibracao (`interface/janela.py`): quem abre primeiro edita; os outros
 consultam, com o texto pequeno "Modo consulta - usuário - PC" no canto (clicar pede a edição).
-Fase 0.1: abas ainda vazias — o conteúdo chega a partir da fase 0.2.
+Fase 0.1: páginas ainda vazias — o conteúdo chega a partir da fase 0.2.
 """
 
 import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication,
-    QGridLayout,
-    QGroupBox,
+    QButtonGroup,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
-    QTabWidget,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -44,7 +44,6 @@ from gestao_rnc.regras.trava import (
 
 TITULO = "GESTÃO DE NÃO CONFORMIDADES"
 NOME_BANCO = "gestao_rnc.db"
-INICIO_DAS_LETRAS = 0.30  # no logo, o símbolo vai até ~27% da largura; depois vêm as letras
 
 # Caixas do painel (a conta de cada uma chega com as fases 0.2 a 0.6). A dica explica o termo
 # para quem não é da Qualidade.
@@ -55,18 +54,10 @@ INDICADORES = [
     ("Eficácia a verificar", "Ações implantadas que precisam ser conferidas: o problema voltou?"),
     ("Reincidência sem ação", "Mesmo defeito repetido sem ação corretiva aberta"),
 ]
-ABAS = ["Painel", "RNCs", "Lixeira"]
-
-
-def logo_com_letra_preta(imagem: QPixmap) -> QPixmap:
-    """Tema claro: as letras brancas do logo viram pretas (o símbolo, à esquerda, não muda)."""
-    figura = imagem.toImage().convertToFormat(QImage.Format_ARGB32)
-    for x in range(int(figura.width() * INICIO_DAS_LETRAS), figura.width()):
-        for y in range(figura.height()):
-            cor = figura.pixelColor(x, y)
-            if cor.alpha() and min(cor.red(), cor.green(), cor.blue()) > 150:
-                figura.setPixelColor(x, y, QColor(0, 0, 0, cor.alpha()))
-    return QPixmap.fromImage(figura)
+# Páginas do menu lateral (as próximas — Devoluções, 8D, Lições, Indicadores — chegam com as
+# fases seguintes).
+PAGINAS = ["Painel", "RNCs", "Lixeira"]
+LARGURA_MENU = 250
 
 
 def _em_construcao(texto: str) -> QWidget:
@@ -93,12 +84,13 @@ class JanelaPrincipal(QMainWindow):
         self.setStyleSheet(estilo())
         instalar_filtro_roda()  # a roda do mouse só rola, nunca muda nada
 
-        self.abas = QTabWidget()
-        self.abas.addTab(self._aba_painel(), ABAS[0])
-        self.abas.addTab(_em_construcao("Registro das RNCs: em construção."), ABAS[1])
-        self.abas.addTab(_em_construcao("Lixeira: em construção."), ABAS[2])
+        self.paginas = QStackedWidget()
+        self.paginas.addWidget(self._pagina_painel())
+        self.paginas.addWidget(_em_construcao("Registro das RNCs: em construção."))
+        self.paginas.addWidget(_em_construcao("Lixeira: em construção."))
 
         tela = QVBoxLayout()
+        tela.setContentsMargins(28, 20, 28, 20)
         tela.addLayout(self._cabecalho())
         self.faixa_teste = QLabel(
             "VERSÃO DE TESTE — os dados daqui não valem: pode incluir, mudar e excluir à vontade",
@@ -115,13 +107,19 @@ class JanelaPrincipal(QMainWindow):
         self.aviso_copia.clicado.connect(self.mudar_pasta_oficial)
         self.aviso_copia.hide()
         tela.addWidget(self.aviso_copia)
-        tela.addWidget(self.abas, 1)
-        central = QWidget(objectName="central")
-        central.setLayout(tela)
+        tela.addWidget(self.paginas, 1)
+        corpo = QWidget(objectName="central")
+        corpo.setLayout(tela)
         rolagem = QScrollArea(objectName="rolagem_central", widgetResizable=True)
         rolagem.setFrameShape(QScrollArea.NoFrame)
-        rolagem.setWidget(central)
-        self.setCentralWidget(rolagem)
+        rolagem.setWidget(corpo)
+        central = QWidget(objectName="central")
+        lado_a_lado = QHBoxLayout(central)
+        lado_a_lado.setContentsMargins(0, 0, 0, 0)
+        lado_a_lado.setSpacing(0)
+        lado_a_lado.addWidget(self._menu_lateral())
+        lado_a_lado.addWidget(rolagem, 1)
+        self.setCentralWidget(central)
 
         # Aviso flutuante ("Salvo", resposta do pedido de edição); some sozinho.
         self.aviso_salvo = QLabel(self, objectName="aviso_salvo")
@@ -167,16 +165,47 @@ class JanelaPrincipal(QMainWindow):
 
     # --- Montagem da tela -------------------------------------------------------------------
 
-    def _cabecalho(self) -> QGridLayout:
-        """Logo à esquerda, título centralizado; à direita, o modo (em cima) e a versão."""
+    def _menu_lateral(self) -> QFrame:
+        """Faixa escura à esquerda: logo, as páginas e a versão embaixo."""
+        menu = QFrame(objectName="lateral")
+        menu.setFixedWidth(LARGURA_MENU)
+        coluna = QVBoxLayout(menu)
+        coluna.setContentsMargins(18, 18, 18, 18)
+        coluna.setSpacing(6)
         self.logo = QLabel("")
         self._pintar_logo()
-        grade = QGridLayout()
-        grade.addWidget(self.logo, 0, 0, Qt.AlignLeft)
+        coluna.addWidget(self.logo)
+        coluna.addSpacing(24)
+        self.grupo_menu = QButtonGroup(self)
+        self.itens_menu: list[QPushButton] = []
+        for numero, nome in enumerate(PAGINAS):
+            item = QPushButton(nome, objectName="item_menu", checkable=True)
+            item.setCursor(Qt.PointingHandCursor)
+            self.grupo_menu.addButton(item, numero)
+            self.itens_menu.append(item)
+            coluna.addWidget(item)
+        self.itens_menu[0].setChecked(True)
+        self.grupo_menu.idClicked.connect(self.abrir_pagina)
+        coluna.addStretch(1)
+        coluna.addWidget(QLabel(f"versão {__version__}", objectName="dica"))
+        return menu
+
+    def abrir_pagina(self, numero: int) -> None:
+        self.itens_menu[numero].setChecked(True)
+        self.paginas.setCurrentIndex(numero)
+
+    def _cabecalho(self) -> QHBoxLayout:
+        """Título e uma frase de resumo à esquerda; à direita, o tema e o modo."""
         titulo = f"{TITULO} — TESTE" if self.de_teste else TITULO
-        grade.addWidget(QLabel(titulo, objectName="titulo"), 0, 1)
-        grade.addWidget(QLabel(f"versão {__version__}", objectName="dica"), 0, 2,
-                        Qt.AlignRight | Qt.AlignBottom)
+        textos = QVBoxLayout()
+        textos.setSpacing(0)
+        textos.addWidget(QLabel(titulo, objectName="titulo"))
+        self.subtitulo = QLabel("Registro, análise e acompanhamento das não conformidades",
+                                objectName="subtitulo")
+        textos.addWidget(self.subtitulo)
+        linha = QHBoxLayout()
+        linha.addLayout(textos)
+        linha.addStretch(1)
         self.rotulo_modo = RotuloClicavel("Modo edição", objectName="modo")
         self.rotulo_modo.clicado.connect(self.pedir_edicao)
         self.botao_atualizar = QPushButton("Atualizar", objectName="canto")
@@ -205,28 +234,27 @@ class JanelaPrincipal(QMainWindow):
         canto.addSpacing(6)
         canto.addWidget(self.cadeado)
         canto.addWidget(self.rotulo_modo)
-        grade.addLayout(canto, 0, 2, Qt.AlignRight | Qt.AlignTop)
-        grade.setColumnStretch(0, 1)
-        grade.setColumnStretch(2, 1)  # coluna do mesmo tamanho da do logo → título no centro
-        return grade
+        linha.addLayout(canto)
+        return linha
 
-    def _aba_painel(self) -> QWidget:
-        """Faixa de caixas do mesmo tamanho (padrão MG); os números chegam nas próximas fases."""
+    def _pagina_painel(self) -> QWidget:
+        """Cartões do mesmo tamanho; os números chegam nas próximas fases."""
         pagina = QWidget()
         coluna = QVBoxLayout(pagina)
+        coluna.setContentsMargins(0, 14, 0, 0)
         faixa = QHBoxLayout()
         self.valores_painel: dict[str, QLabel] = {}
         for nome, dica in INDICADORES:
-            caixa = QGroupBox(nome)
-            caixa.setToolTip(dica)
-            dentro = QVBoxLayout(caixa)
-            valor = QLabel("—", objectName="indicador", alignment=Qt.AlignCenter)
+            cartao = QFrame(objectName="cartao")
+            cartao.setToolTip(dica)
+            dentro = QVBoxLayout(cartao)
+            valor = QLabel("—", objectName="indicador")
             self.valores_painel[nome] = valor
             dentro.addWidget(valor)
-            explicacao = QLabel(dica, objectName="dica", alignment=Qt.AlignCenter,
-                                wordWrap=True)
-            dentro.addWidget(explicacao)
-            faixa.addWidget(caixa, 1)
+            dentro.addWidget(QLabel(nome, objectName="nome_cartao"))
+            dentro.addWidget(QLabel(dica, objectName="dica", wordWrap=True))
+            dentro.addStretch(1)
+            faixa.addWidget(cartao, 1)
         coluna.addLayout(faixa)
         coluna.addStretch(1)
         return pagina
@@ -234,8 +262,9 @@ class JanelaPrincipal(QMainWindow):
     def _pintar_logo(self) -> None:
         arquivo_logo = recurso("logo_mg.png", self.pasta_dados)
         if arquivo_logo.is_file():
-            imagem = QPixmap(str(arquivo_logo)).scaledToHeight(80, Qt.SmoothTransformation)
-            self.logo.setPixmap(logo_com_letra_preta(imagem) if tema_claro() else imagem)
+            # O menu é escuro nos dois temas: o logo fica sempre com a letra branca.
+            self.logo.setPixmap(QPixmap(str(arquivo_logo)).scaledToHeight(
+                56, Qt.SmoothTransformation))
 
     def _pintar_botao_tema(self) -> None:
         """No escuro mostra o sol (vai para o claro); no claro, a lua."""
@@ -269,10 +298,8 @@ class JanelaPrincipal(QMainWindow):
                                        f"border: 2px solid {borda}; border-radius: 6px;")
         self.relogio_salvo.setInterval(ms)
         self.aviso_salvo.adjustSize()
-        barra = self.abas.tabBar()
-        canto = barra.mapTo(self, barra.rect().topLeft())
-        self.aviso_salvo.move(self.width() - self.aviso_salvo.width() - 24,
-                              canto.y() + (barra.height() - self.aviso_salvo.height()) // 2)
+        pagina = self.paginas.mapTo(self, self.paginas.rect().topLeft())
+        self.aviso_salvo.move(self.width() - self.aviso_salvo.width() - 24, pagina.y())
         self.aviso_salvo.show()
         self.aviso_salvo.raise_()
         self.relogio_salvo.stop()

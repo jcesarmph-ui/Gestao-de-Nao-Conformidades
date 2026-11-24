@@ -27,8 +27,15 @@ def test_titulo_e_versao(app, repo, tmp_path):
     janela = JanelaPrincipal(repo, tmp_path)
     assert __version__ in janela.windowTitle()
     assert TITULO == "GESTÃO DE NÃO CONFORMIDADES"
-    assert [janela.abas.tabText(i) for i in range(janela.abas.count())] == [
-        "Painel", "RNCs", "Lixeira"]
+    assert [item.text() for item in janela.itens_menu] == ["Painel", "RNCs", "Lixeira"]
+    assert janela.itens_menu[0].isChecked()
+
+
+def test_menu_lateral_troca_de_pagina(app, repo, tmp_path):
+    janela = JanelaPrincipal(repo, tmp_path)
+    janela.itens_menu[2].click()
+    assert janela.paginas.currentIndex() == 2
+    assert janela.itens_menu[2].isChecked() and not janela.itens_menu[0].isChecked()
 
 
 def test_trocar_tema_e_voltar(app, repo, tmp_path, monkeypatch):

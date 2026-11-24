@@ -1,8 +1,9 @@
-"""Tema e cores — o mesmo padrão visual de todos os programas da MG (ver CLAUDE.md do usuário).
+"""Tema e cores do GestaoRNC.
 
-Fundo preto, contornos e títulos brancos; vermelho só no botão principal e em erros/problemas;
-amarelo em avisos; verde no que está certo. Modo claro (cinza) escolhido por cada pessoa.
-Copiado do SistemaCalibracao 1.4.1 (`interface/estilo.py`), sem as faixas próprias de lá.
+Base copiada do SistemaCalibracao 1.4.1 (`interface/estilo.py`), mas com identidade própria
+(escolha do usuário em 2026-11-24): menu lateral, escuro **azul-noite** e claro **gelo azulado**.
+Continua valendo o significado das cores: vermelho só no botão principal e em erros/problemas;
+amarelo em avisos; verde no que está certo.
 """
 
 from gestao_rnc.interface.tema_icones import arquivo_do_icone
@@ -10,16 +11,18 @@ from gestao_rnc.interface.tema_icones import arquivo_do_icone
 # Cada cor tem um nome; cada tema é uma tabela com os mesmos nomes (pedido de 2026-11-10: modo
 # claro e escuro escolhido pela pessoa). O escuro é o padrão de todos os programas da MG.
 ESCURO = {
-    "fundo": "#000000", "caixa": "#0a0a0a", "campo": "#161616", "campo_borda": "#3a3a3a",
-    "borda": "#e0e0e0", "titulo": "#ffffff", "selecao": "#424242", "botao": "#c62828",
+    "fundo": "#0d1b2a", "caixa": "#13263a", "campo": "#1b3049", "campo_borda": "#2f4a6b",
+    "borda": "#4f6f94", "titulo": "#ffffff", "selecao": "#2f4a6b", "botao": "#c62828",
     "botao_mouse": "#e53935",
     # Passar o mouse no que é clicável clareia (pedido de 2026-11-03, item 2 do teste).
-    "mouse": "#2e2e2e", "mouse_tabela": "#1e1e1e", "mouse_painel": "#161616",
+    "mouse": "#24405f", "mouse_tabela": "#1b3049", "mouse_painel": "#1b3049",
     "certo": "#43a047", "aviso": "#ffd54f", "erro": "#ef5350", "dentro": "#1b5e20",
     "fora": "#b71c1c",
-    "texto": "#f0f0f0", "texto_campo": "#ffffff", "dica": "#9e9e9e", "desativado": "#6e6e6e",
-    "desativado_dia": "#5a5a5a", "selecao_texto": "#ffffff", "selecao_linha": "#ffffff",
-    "aviso_fundo": "#ffd54f", "neutra_fundo": "#161616", "neutra_letra": "#9e9e9e",
+    "texto": "#e3ecf5", "texto_campo": "#ffffff", "dica": "#90a4ba", "desativado": "#5d7088",
+    "desativado_dia": "#4f6177", "selecao_texto": "#ffffff", "selecao_linha": "#ffffff",
+    "aviso_fundo": "#ffd54f", "neutra_fundo": "#1b3049", "neutra_letra": "#90a4ba",
+    # Menu lateral: sempre escuro (nos dois temas), com o item aberto em azul.
+    "lateral": "#08131f", "menu": "#b8c7d8", "menu_mouse": "#13263a", "destaque": "#4f8fd6",
 }
 
 # Tema claro: contornos e títulos escuros sobre fundo claro. O amarelo de aviso, como letra, fica
@@ -28,15 +31,15 @@ _CLARO = {
     "botao": "#c62828", "botao_mouse": "#e53935", "certo": "#2e7d32", "aviso": "#8d6e00",
     "erro": "#c62828", "dentro": "#1b5e20", "fora": "#b71c1c", "aviso_fundo": "#ffd54f",
 }
-# Escolhido pelo usuário por foto em 2026-11-10 (entre cinza, gelo e branco).
 CLARO = {
     **_CLARO,
-    "fundo": "#c9c9c9", "caixa": "#dedede", "campo": "#f5f5f5", "campo_borda": "#8a8a8a",
-    "borda": "#2b2b2b", "titulo": "#111111", "selecao": "#a9a9a9", "mouse": "#cfcfcf",
-    "mouse_tabela": "#d2d2d2", "mouse_painel": "#d4d4d4", "texto": "#141414",
-    "texto_campo": "#000000", "dica": "#555555", "desativado": "#8f8f8f",
-    "desativado_dia": "#9a9a9a", "selecao_texto": "#000000", "selecao_linha": "#2b2b2b",
-    "neutra_fundo": "#bdbdbd", "neutra_letra": "#424242",
+    "fundo": "#e8eef5", "caixa": "#f7fafd", "campo": "#ffffff", "campo_borda": "#a9bacd",
+    "borda": "#7d93ad", "titulo": "#0f2a44", "selecao": "#c9d7e6", "mouse": "#dde7f2",
+    "mouse_tabela": "#e3ebf4", "mouse_painel": "#e6edf5", "texto": "#14283d",
+    "texto_campo": "#000000", "dica": "#5b6f85", "desativado": "#8a9bb0",
+    "desativado_dia": "#9aa9bb", "selecao_texto": "#000000", "selecao_linha": "#0f2a44",
+    "neutra_fundo": "#dde7f2", "neutra_letra": "#3d5168",
+    "lateral": "#0f2a44", "menu": "#c3d2e2", "menu_mouse": "#1b3d5e", "destaque": "#1f5f9e",
 }
 TEMAS = {"escuro": ESCURO, "claro": CLARO}
 
@@ -119,7 +122,7 @@ QScrollBar:vertical {{ background: {caixa}; width: 14px; }}
 QScrollBar::handle:vertical {{ background: {campo_borda}; border-radius: 6px; min-height: 30px; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: {caixa}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
-#titulo {{ font-size: 22pt; font-weight: bold; letter-spacing: 3px; color: {titulo}; }}
+#titulo {{ font-size: 20pt; font-weight: bold; letter-spacing: 3px; color: {titulo}; }}
 #principal {{ background: {botao}; color: #ffffff; border: none; font-size: 20pt;
               font-weight: bold; letter-spacing: 4px; }}
 #principal:hover {{ background: {botao_mouse}; }}
@@ -134,6 +137,17 @@ QToolButton#botao_tema:pressed {{ background: {selecao}; padding: 4px 2px 2px 4p
 #erro {{ color: {erro}; }}
 #modo {{ color: {titulo}; font-size: 10pt; padding: 1px 4px; }}
 #canto {{ font-size: 10pt; padding: 2px 12px; border-radius: 4px; }}
+/* Menu lateral (identidade do GestaoRNC): faixa escura à esquerda nos dois temas. */
+#lateral {{ background: {lateral}; }}
+#lateral QLabel, #lateral #dica {{ color: {menu}; background: transparent; }}
+QPushButton#item_menu {{ background: transparent; color: {menu}; border: none;
+    border-radius: 8px; padding: 9px 14px; text-align: left; }}
+QPushButton#item_menu:hover {{ background: {menu_mouse}; color: #ffffff; }}
+QPushButton#item_menu:checked {{ background: {destaque}; color: #ffffff; font-weight: bold; }}
+#cartao {{ background: {caixa}; border: 1px solid {borda}; border-radius: 12px; }}
+#cartao QLabel {{ background: transparent; }}
+#nome_cartao {{ color: {titulo}; font-weight: bold; }}
+#subtitulo {{ color: {dica}; font-style: italic; font-size: 12pt; }}
 RotuloClicavel#modo:hover {{ background: {mouse}; border-radius: 3px; }}
 PainelClicavel:hover {{ background: {mouse_painel}; }}
 """
