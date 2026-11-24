@@ -32,10 +32,11 @@ from gestao_rnc.dados.local_banco import local_do_banco
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio, Trava
 from gestao_rnc.interface.componentes import RotuloClicavel, instalar_filtro_roda
 from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_claro
-from gestao_rnc.interface.paginas import PaginaLixeira, PaginaRncs
+from gestao_rnc.interface.paginas import PaginaAcoes, PaginaLixeira, PaginaRncs
 from gestao_rnc.interface.preferencias import gravar_tema
 from gestao_rnc.interface.recursos import recurso
 from gestao_rnc.interface.tema_icones import icone, pixmap, por_icone, repintar_icones
+from gestao_rnc.regras.acao_corretiva import motivos_para_abrir, situacao
 from gestao_rnc.regras.trava import (
     INTERVALO_CONSULTA,
     INTERVALO_SINAL,
@@ -55,9 +56,8 @@ INDICADORES = [
     ("Eficácia a verificar", "Ações implantadas que precisam ser conferidas: o problema voltou?"),
     ("Reincidência sem ação", "Mesmo defeito repetido sem ação corretiva aberta"),
 ]
-# Páginas do menu lateral (as próximas — Devoluções, 8D, Lições, Indicadores — chegam com as
-# fases seguintes).
-PAGINAS = ["Painel", "RNCs", "Lixeira"]
+# Páginas do menu lateral (as próximas — Lições, Indicadores — chegam com as fases seguintes).
+PAGINAS = ["Painel", "RNCs", "Ações corretivas", "Lixeira"]
 LARGURA_MENU = 250
 
 
@@ -81,10 +81,12 @@ class JanelaPrincipal(QMainWindow):
         self.paginas = QStackedWidget()
         self.paginas.addWidget(self._pagina_painel())
         self.pagina_rncs = PaginaRncs(repositorio)
+        self.pagina_acoes = PaginaAcoes(repositorio)
         self.pagina_lixeira = PaginaLixeira(repositorio)
         self.paginas.addWidget(self.pagina_rncs)
+        self.paginas.addWidget(self.pagina_acoes)
         self.paginas.addWidget(self.pagina_lixeira)
-        for pagina in (self.pagina_rncs, self.pagina_lixeira):
+        for pagina in (self.pagina_rncs, self.pagina_acoes, self.pagina_lixeira):
             pagina.mudou.connect(self.atualizar_dados)
         self.atualizar_dados()
 
@@ -192,8 +194,17 @@ class JanelaPrincipal(QMainWindow):
     def atualizar_dados(self) -> None:
         """Depois de gravar (ou, no modo consulta, a cada 10 s): listas e painel relidos."""
         self.pagina_rncs.atualizar()
+        self.pagina_acoes.atualizar()
         self.pagina_lixeira.atualizar()
-        self.valores_painel["RNCs abertas"].setText(str(len(self.pagina_rncs.rncs)))
+        rncs = self.pagina_rncs.rncs
+        self.valores_painel["RNCs abertas"].setText(str(len(rncs)))
+        acoes = self.pagina_acoes.acoes
+        self.valores_painel["Eficácia a verificar"].setText(str(sum(
+            1 for a in acoes if situacao(a) == "D8 — verificar eficácia")))
+        com_acao = set(self.repo.acoes_da_rnc())
+        self.valores_painel["Reincidência sem ação"].setText(str(sum(
+            1 for r in rncs if any("vezes" in m for m in
+                                   motivos_para_abrir(r, rncs, r.id in com_acao)))))
 
     def abrir_pagina(self, numero: int) -> None:
         self.itens_menu[numero].setChecked(True)
@@ -358,6 +369,7 @@ class JanelaPrincipal(QMainWindow):
         self.botao_pedir.setText("Pedido enviado" if self.pedido_enviado else "Pedir edição")
         self.botao_atualizar.setVisible(pede and dono is not None)
         self.pagina_rncs.definir_modo(pode)
+        self.pagina_acoes.definir_modo(pode)
         self.pagina_lixeira.definir_modo(pode)
         if pode:
             if estava_consultando and self.identidade is not None:

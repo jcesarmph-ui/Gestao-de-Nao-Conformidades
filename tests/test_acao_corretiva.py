@@ -147,3 +147,15 @@ def test_modo_consulta_recusa(repo):
     repo.modo_consulta = True
     with pytest.raises(ErroDeValidacao):
         repo.salvar_acao(AcaoCorretiva(rnc_ids=[r1.id]))
+
+
+def test_dinheiro_com_centavos():
+    from gestao_rnc.regras.acao_corretiva import custo_total, reais_do_texto, reais_para_tela
+    assert reais_para_tela(1350) == "1.350,00"
+    assert reais_para_tela(350.5, com_rs=True) == "R$ 350,50"
+    assert reais_do_texto("R$ 1.350,00") == 1350.0
+    assert reais_do_texto("") is None
+    with pytest.raises(ValueError):
+        reais_do_texto("abc")
+    acao = AcaoCorretiva(tarefas=[Tarefa("a", custo=100), Tarefa("b"), Tarefa("c", custo=250.5)])
+    assert custo_total(acao) == 350.5

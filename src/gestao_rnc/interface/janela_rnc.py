@@ -32,8 +32,11 @@ from PySide6.QtWidgets import (
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
 from gestao_rnc.interface.componentes import BotaoCalendario, CampoComSugestoes
 from gestao_rnc.interface.estilo import estilo
+from gestao_rnc.interface.janela_acao import JanelaAcao
 from gestao_rnc.interface.janela_devolucao import JanelaDevolucao
 from gestao_rnc.interface.tema_icones import por_icone
+from gestao_rnc.regras.acao_corretiva import motivos_para_abrir
+from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
 from gestao_rnc.regras.codigos import (
     DEFEITOS,
     DETECTADO_POR,
@@ -189,6 +192,20 @@ class JanelaRnc(QDialog):
         coluna_devolucao.setSpacing(2)
         coluna_devolucao.addLayout(linha_devolucao)
         coluna_devolucao.addWidget(self.aviso_devolucao)
+        # Ação corretiva (fase 0.4): botão + aviso amarelo quando a regra sugere abrir.
+        self.botao_acao = QPushButton("Abrir ação corretiva")
+        self.botao_acao.setToolTip("Ação corretiva (8D): descobrir a causa raiz e impedir que "
+                                   "o problema volte.")
+        self.botao_acao.clicked.connect(self.abrir_acao)
+        self.aviso_acao = QLabel(objectName="avisos", wordWrap=True)
+        self.aviso_acao.hide()
+        linha_acao = QHBoxLayout()
+        linha_acao.addWidget(self.botao_acao)
+        linha_acao.addStretch(1)
+        coluna_acao = QVBoxLayout()
+        coluna_acao.setSpacing(2)
+        coluna_acao.addLayout(linha_acao)
+        coluna_acao.addWidget(self.aviso_acao)
         self.rotulo_pdf = QLabel("Nenhum PDF anexado", objectName="dica", wordWrap=True)
         self.botao_pdf = QPushButton("Anexar PDF")
         por_icone(self.botao_pdf, "add", self._cor_titulo())
@@ -204,6 +221,7 @@ class JanelaRnc(QDialog):
             ("Quantidade aprovada (kg)", self.campo_aprovada),
             ("Quantidade reprovada (kg)", self.campo_reprovada),
             ("Teve devolução?", coluna_devolucao),
+            ("Ação corretiva", coluna_acao),
             ("PDF digitalizado", linha_pdf),
         ])
 
@@ -249,6 +267,11 @@ class JanelaRnc(QDialog):
         self.ultima_devolucao = None
         self.campo_devolucao.toggled.connect(self._mostrar_devolucao)
         self._mostrar_devolucao()
+        self.ultima_acao = None
+        for campo in (self.campo_detectado, self.campo_defeito):
+            campo.currentIndexChanged.connect(self._mostrar_acao)
+        self.campo_cliente.textChanged.connect(self._mostrar_acao)
+        self._mostrar_acao()
 
     @staticmethod
     def _cor_titulo() -> str:
@@ -446,6 +469,37 @@ class JanelaRnc(QDialog):
         self.ultima_devolucao = ficha
         ficha.exec()
         self._mostrar_devolucao()
+
+    # --- Ação corretiva (fase 0.4) ----------------------------------------------------------
+
+    def _acoes_ligadas(self) -> list[tuple[int, str]]:
+        if self.rnc is None or self.rnc.id is None:
+            return []
+        return self.repo.acoes_da_rnc().get(self.rnc.id, [])
+
+    def _mostrar_acao(self, *_args) -> None:
+        """Botão "Abrir ação corretiva" (ou "Abrir AC 001/26") e a sugestão em amarelo."""
+        ligadas = self._acoes_ligadas()
+        self.botao_acao.setText(f"Abrir {numero_ac(ligadas[0][1])}" if ligadas
+                                else "Abrir ação corretiva")
+        self.botao_acao.setVisible(self.pode_editar or bool(ligadas))
+        rnc, _ = self.ler()
+        motivos = motivos_para_abrir(rnc, self.repo.listar_rncs(), bool(ligadas))
+        texto = (f"⚠ Sugestão: abrir ação corretiva — {'; '.join(motivos)}." if motivos else "")
+        self.aviso_acao.setText(texto)
+        self.aviso_acao.setVisible(bool(texto))
+
+    def abrir_acao(self) -> None:
+        """Abre a ação ligada ou cria uma nova já ligada a esta RNC (RNC nova é gravada antes)."""
+        if self.pode_editar and not self._gravar():
+            return
+        ligadas = self._acoes_ligadas()
+        acao = self.repo.obter_acao(ligadas[0][0]) if ligadas else None
+        ficha = JanelaAcao(self.repo, acao, rnc=self.rnc, pode_editar=self.pode_editar,
+                           parent=self)
+        self.ultima_acao = ficha
+        ficha.exec()
+        self._mostrar_acao()
 
     def salvar(self) -> bool:
         if not self._gravar():

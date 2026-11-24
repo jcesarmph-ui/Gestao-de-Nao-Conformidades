@@ -226,3 +226,24 @@ def motivos_para_abrir(rnc, todas: list, ja_tem_acao: bool) -> list[str]:
             motivos.append(f"o mesmo defeito apareceu {len(iguais)} vezes neste cliente em "
                            f"{JANELA_REPETICAO.days} dias")
     return motivos
+
+
+def reais_para_tela(valor: float | None, com_rs: bool = False) -> str:
+    """1350 → "1.350,00" (dinheiro sempre com centavos; padrão do usuário); None → ""."""
+    if valor is None:
+        return ""
+    texto = f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"R$ {texto}" if com_rs else texto
+
+
+def reais_do_texto(texto: str) -> float | None:
+    """"R$ 1.350,00" ou "350" → número; vazio → None; inválido → ValueError."""
+    texto = (texto or "").replace("R$", "").strip().replace(" ", "")
+    if not texto:
+        return None
+    return float(texto.replace(".", "").replace(",", "."))
+
+
+def custo_total(acao: AcaoCorretiva) -> float | None:
+    valores = [t.custo for t in acao.tarefas if t.custo is not None]
+    return sum(valores) if valores else None
