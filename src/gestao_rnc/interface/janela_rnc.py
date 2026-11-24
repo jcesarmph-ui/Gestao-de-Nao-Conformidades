@@ -41,6 +41,7 @@ from gestao_rnc.regras.codigos import (
     ORIGENS,
     defeito_por_extenso,
 )
+from gestao_rnc.regras.prazos import prazo_avaliacao
 from gestao_rnc.regras.rnc import (
     Rnc,
     conferir,
@@ -104,12 +105,21 @@ class JanelaRnc(QDialog):
         linha_chegada.addWidget(self.botao_calendario)
         self.campo_parado = QCheckBox("Sim, o cliente está parado esperando")
         self.campo_parado.setToolTip(DICAS["parado"])
+        # Só informativo (pedido de 2026-11-24): sem cronômetro, sem cor, não bloqueia nada.
+        self.rotulo_prazo = QLabel(objectName="dica")
+        self.rotulo_prazo.setToolTip("4 horas úteis desde a chegada (2 h com o cliente parado). "
+                                     "Horário útil: segunda a sexta, 7h–12h e 13h–17h.")
+        self.campo_no_prazo = QCheckBox("Avaliado dentro do prazo")
+        self.campo_no_prazo.setToolTip("Marque quando o material foi medido/inspecionado no "
+                                       "prazo. Vale o que for marcado.")
         lancado = rnc.lancado_por if rnc else getpass.getuser()
         quando = f" em {rnc.criado_em:%d/%m/%Y %H:%M}" if rnc and rnc.criado_em else ""
         identificacao = self._caixa("Identificação", [
             ("Nº da RNC", self.campo_numero),
             ("Chegada / abertura", linha_chegada),
             ("Cliente parado?", self.campo_parado),
+            ("Prazo para avaliar", self.rotulo_prazo),
+            ("Avaliação", self.campo_no_prazo),
             ("Lançado por", QLabel(f"{lancado}{quando}", objectName="dica")),
         ])
 
@@ -217,6 +227,9 @@ class JanelaRnc(QDialog):
                       self.campo_defeito, self.campo_disposicao):
             campo.currentIndexChanged.connect(self._mostrar_pendencias)
         self.campo_quantidade.textChanged.connect(self._mostrar_pendencias)
+        self.campo_chegada.textChanged.connect(self._mostrar_prazo)
+        self.campo_parado.toggled.connect(self._mostrar_prazo)
+        self._mostrar_prazo()
 
     @staticmethod
     def _cor_titulo() -> str:
@@ -250,6 +263,7 @@ class JanelaRnc(QDialog):
         self.campo_aprovada.setText(kg_para_tela(rnc.aprovada_kg))
         self.campo_reprovada.setText(kg_para_tela(rnc.reprovada_kg))
         self.campo_devolucao.setChecked(rnc.teve_devolucao)
+        self.campo_no_prazo.setChecked(rnc.avaliado_no_prazo)
         self.aviso_cliente.hide()
 
     def ler(self) -> tuple[Rnc, list[str]]:
@@ -280,6 +294,7 @@ class JanelaRnc(QDialog):
             aprovada_kg=quantidades["Quantidade aprovada"],
             reprovada_kg=quantidades["Quantidade reprovada"],
             teve_devolucao=self.campo_devolucao.isChecked(),
+            avaliado_no_prazo=self.campo_no_prazo.isChecked(),
             pdf=base.pdf if base else None,
             lancado_por=base.lancado_por if base else getpass.getuser(),
             criado_em=base.criado_em if base else None, id=base.id if base else None)
@@ -292,6 +307,14 @@ class JanelaRnc(QDialog):
         self.aviso_cliente.setText(texto)
         self.aviso_cliente.setVisible(bool(texto))
         self.confirmou_nome_novo = False
+
+    def _mostrar_prazo(self) -> None:
+        chegada = data_hora_do_texto(self.campo_chegada.text())
+        if chegada is None:
+            self.rotulo_prazo.setText("— (falta a data da chegada)")
+            return
+        prazo = prazo_avaliacao(chegada, self.campo_parado.isChecked())
+        self.rotulo_prazo.setText(f"até {prazo:%d/%m %H:%M}")  # o rótulo diz "Prazo para avaliar"
 
     def _mostrar_pendencias(self) -> None:
         rnc, _ = self.ler()
@@ -353,7 +376,7 @@ class JanelaRnc(QDialog):
         self.campo_descricao.setReadOnly(not pode)
         for campo in (self.campo_operacao, self.campo_detectado, self.campo_origem,
                       self.campo_defeito, self.campo_disposicao, self.campo_parado,
-                      self.campo_devolucao):
+                      self.campo_devolucao, self.campo_no_prazo):
             campo.setEnabled(pode)
         for botao in (self.botao_salvar, self.botao_pdf, self.botao_calendario):
             botao.setVisible(pode)

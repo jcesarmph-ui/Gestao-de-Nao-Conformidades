@@ -34,6 +34,9 @@ def test_ficha_nova_ja_vem_com_o_numero_e_a_hora(app, repo):
     assert ficha.campo_numero.text() == "128/26"
     assert ficha.campo_chegada.text() == "25/11/2026 09:30"
     assert "defeito" in ficha.pendentes.text()  # aviso amarelo, não erro
+    assert ficha.rotulo_prazo.text() == "até 25/11 14:30"
+    ficha.campo_parado.setChecked(True)
+    assert ficha.rotulo_prazo.text() == "até 25/11 11:30"
 
 
 def test_salvar_so_com_data_e_cliente(app, repo, monkeypatch):
@@ -41,9 +44,12 @@ def test_salvar_so_com_data_e_cliente(app, repo, monkeypatch):
     ficha = JanelaRnc(repo, agora=AGORA)
     ficha.campo_cliente.setText("cliente alfa")
     ficha.campo_quantidade.setText("1.500")
+    ficha.campo_chegada.setText("01/01/2026 08:00")  # prazo já passou: marcar vale igual
+    ficha.campo_no_prazo.setChecked(True)
     assert ficha.salvar()
     salva = repo.obter_rnc(ficha.rnc.id)
     assert salva.numero == "129/26" and salva.quantidade_kg == 1500
+    assert salva.avaliado_no_prazo
 
 
 def test_erros_em_vermelho_sem_salvar(app, repo):
