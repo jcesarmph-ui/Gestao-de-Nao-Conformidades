@@ -58,10 +58,11 @@ QGroupBox {{ font-weight: bold; background: {caixa}; border: 1px solid {borda};
              border-radius: 6px; margin-top: 12px; padding: 8px 8px 4px 8px; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: {titulo}; }}
 QGroupBox QLabel {{ font-weight: normal; }}
-QLineEdit, QComboBox, QDateEdit {{ background: {campo}; border: 1px solid {campo_borda};
+QLineEdit, QComboBox, QDateEdit, QPlainTextEdit {{ background: {campo};
+    border: 1px solid {campo_borda};
     border-radius: 4px; padding: 6px; color: {texto_campo}; selection-background-color: {selecao};
     selection-color: {selecao_texto}; }}
-QLineEdit:focus, QComboBox:focus {{ border: 1px solid {borda}; }}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {{ border: 1px solid {borda}; }}
 QComboBox:hover:enabled {{ background: {mouse}; }}
 QComboBox QAbstractItemView {{ background: {campo}; color: {texto};
     selection-background-color: {selecao}; selection-color: {selecao_texto}; }}
@@ -146,6 +147,8 @@ QPushButton#item_menu:hover {{ background: {menu_mouse}; color: #ffffff; }}
 QPushButton#item_menu:checked {{ background: {destaque}; color: #ffffff; font-weight: bold; }}
 #cartao {{ background: {caixa}; border: 1px solid {borda}; border-radius: 12px; }}
 #cartao QLabel {{ background: transparent; }}
+#numero_rnc {{ font-size: 18pt; font-weight: bold; color: {titulo}; }}
+QLineEdit:read-only, QPlainTextEdit[readOnly="true"] {{ border: 1px solid {caixa}; }}
 #nome_cartao {{ color: {titulo}; font-weight: bold; }}
 #subtitulo {{ color: {dica}; font-style: italic; font-size: 12pt; }}
 RotuloClicavel#modo:hover {{ background: {mouse}; border-radius: 3px; }}

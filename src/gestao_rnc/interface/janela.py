@@ -2,7 +2,7 @@
 
 A trava segue o SistemaCalibracao (`interface/janela.py`): quem abre primeiro edita; os outros
 consultam, com o texto pequeno "Modo consulta - usuário - PC" no canto (clicar pede a edição).
-Fase 0.1: páginas ainda vazias — o conteúdo chega a partir da fase 0.2.
+Fase 0.2: páginas RNCs (lista + ficha) e Lixeira.
 """
 
 import datetime
@@ -32,6 +32,7 @@ from gestao_rnc.dados.local_banco import local_do_banco
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio, Trava
 from gestao_rnc.interface.componentes import RotuloClicavel, instalar_filtro_roda
 from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_claro
+from gestao_rnc.interface.paginas import PaginaLixeira, PaginaRncs
 from gestao_rnc.interface.preferencias import gravar_tema
 from gestao_rnc.interface.recursos import recurso
 from gestao_rnc.interface.tema_icones import icone, pixmap, por_icone, repintar_icones
@@ -60,13 +61,6 @@ PAGINAS = ["Painel", "RNCs", "Lixeira"]
 LARGURA_MENU = 250
 
 
-def _em_construcao(texto: str) -> QWidget:
-    pagina = QWidget()
-    caixa = QVBoxLayout(pagina)
-    caixa.addWidget(QLabel(texto, objectName="dica", alignment=Qt.AlignCenter))
-    return pagina
-
-
 class JanelaPrincipal(QMainWindow):
     def __init__(self, repositorio: Repositorio, pasta_dados: Path,
                  identidade: tuple[str, str] | None = None,
@@ -86,8 +80,13 @@ class JanelaPrincipal(QMainWindow):
 
         self.paginas = QStackedWidget()
         self.paginas.addWidget(self._pagina_painel())
-        self.paginas.addWidget(_em_construcao("Registro das RNCs: em construção."))
-        self.paginas.addWidget(_em_construcao("Lixeira: em construção."))
+        self.pagina_rncs = PaginaRncs(repositorio)
+        self.pagina_lixeira = PaginaLixeira(repositorio)
+        self.paginas.addWidget(self.pagina_rncs)
+        self.paginas.addWidget(self.pagina_lixeira)
+        for pagina in (self.pagina_rncs, self.pagina_lixeira):
+            pagina.mudou.connect(self.atualizar_dados)
+        self.atualizar_dados()
 
         tela = QVBoxLayout()
         tela.setContentsMargins(28, 20, 28, 20)
@@ -189,6 +188,12 @@ class JanelaPrincipal(QMainWindow):
         coluna.addStretch(1)
         coluna.addWidget(QLabel(f"versão {__version__}", objectName="dica"))
         return menu
+
+    def atualizar_dados(self) -> None:
+        """Depois de gravar (ou, no modo consulta, a cada 10 s): listas e painel relidos."""
+        self.pagina_rncs.atualizar()
+        self.pagina_lixeira.atualizar()
+        self.valores_painel["RNCs abertas"].setText(str(len(self.pagina_rncs.rncs)))
 
     def abrir_pagina(self, numero: int) -> None:
         self.itens_menu[numero].setChecked(True)
@@ -352,6 +357,8 @@ class JanelaPrincipal(QMainWindow):
         self.botao_pedir.setEnabled(not self.pedido_enviado)
         self.botao_pedir.setText("Pedido enviado" if self.pedido_enviado else "Pedir edição")
         self.botao_atualizar.setVisible(pede and dono is not None)
+        self.pagina_rncs.definir_modo(pode)
+        self.pagina_lixeira.definir_modo(pode)
         if pode:
             if estava_consultando and self.identidade is not None:
                 self.situacao_pedido = "aceito"
@@ -500,6 +507,7 @@ class JanelaPrincipal(QMainWindow):
             self.tentar_editar(self.observador.sinal if dono else None)
         if self.repo.modo_consulta:
             self.aplicar_modo(self.repo.obter_trava())
+            self.atualizar_dados()  # quem consulta vê sozinho o que o outro gravou
         else:
             self.liberou_parado_em = None
 
