@@ -19,6 +19,8 @@ class Rnc:
     origem: str | None = None
     detectado_por: str | None = None
     cliente_parado: bool = False
+    nf: str = ""  # nº da NF
+    of: str = ""  # nº da OF (ordem de fabricação)
     operacao: str | None = None
     produto: str = ""
     lote: str = ""
