@@ -13,5 +13,6 @@ O SVG fica como foi baixado (preto); o programa pinta na cor do tema (`interface
 | `lock_open.svg`, `lock.svg` | Cadeado do modo edição / consulta |
 | `refresh.svg`, `back_hand.svg` | Atualizar e Pedir edição (modo consulta) |
 | `calendar_month.svg` | Campos de data |
+| `expand_more.svg` | Seta das listas de opção |
 | `search.svg` | Lupa nos campos de pesquisa |
 | `add.svg`, `delete.svg`, `restore_from_trash.svg` | Novo, Lixeira e Restaurar (próximas fases) |
