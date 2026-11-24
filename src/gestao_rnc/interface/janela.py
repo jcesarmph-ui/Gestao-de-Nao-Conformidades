@@ -1,0 +1,490 @@
+"""Janela principal: cabeçalho no padrão MG, abas e a trava de edição para uso em rede.
+
+A trava segue o SistemaCalibracao (`interface/janela.py`): quem abre primeiro edita; os outros
+consultam, com o texto pequeno "Modo consulta - usuário - PC" no canto (clicar pede a edição).
+Fase 0.1: abas ainda vazias — o conteúdo chega a partir da fase 0.2.
+"""
+
+import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QTabWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from gestao_rnc import __version__
+from gestao_rnc.dados.local_banco import local_do_banco
+from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio, Trava
+from gestao_rnc.interface.componentes import RotuloClicavel, instalar_filtro_roda
+from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_claro
+from gestao_rnc.interface.preferencias import gravar_tema
+from gestao_rnc.interface.recursos import recurso
+from gestao_rnc.interface.tema_icones import icone, pixmap, por_icone, repintar_icones
+from gestao_rnc.regras.trava import (
+    INTERVALO_CONSULTA,
+    INTERVALO_SINAL,
+    TEMPO_PARADO,
+    ObservadorDeSinal,
+)
+
+TITULO = "GESTÃO DE NÃO CONFORMIDADES"
+NOME_BANCO = "gestao_rnc.db"
+INICIO_DAS_LETRAS = 0.30  # no logo, o símbolo vai até ~27% da largura; depois vêm as letras
+
+# Caixas do painel (a conta de cada uma chega com as fases 0.2 a 0.6). A dica explica o termo
+# para quem não é da Qualidade.
+INDICADORES = [
+    ("Avaliação atrasada", "Material esperando ser medido/inspecionado além do prazo"),
+    ("Prazos vencendo", "Etapas que vencem nos próximos dias"),
+    ("RNCs abertas", "Registros de não conformidade ainda não encerrados"),
+    ("Eficácia a verificar", "Ações implantadas que precisam ser conferidas: o problema voltou?"),
+    ("Reincidência sem ação", "Mesmo defeito repetido sem ação corretiva aberta"),
+]
+ABAS = ["Painel", "RNCs", "Lixeira"]
+
+
+def logo_com_letra_preta(imagem: QPixmap) -> QPixmap:
+    """Tema claro: as letras brancas do logo viram pretas (o símbolo, à esquerda, não muda)."""
+    figura = imagem.toImage().convertToFormat(QImage.Format_ARGB32)
+    for x in range(int(figura.width() * INICIO_DAS_LETRAS), figura.width()):
+        for y in range(figura.height()):
+            cor = figura.pixelColor(x, y)
+            if cor.alpha() and min(cor.red(), cor.green(), cor.blue()) > 150:
+                figura.setPixelColor(x, y, QColor(0, 0, 0, cor.alpha()))
+    return QPixmap.fromImage(figura)
+
+
+def _em_construcao(texto: str) -> QWidget:
+    pagina = QWidget()
+    caixa = QVBoxLayout(pagina)
+    caixa.addWidget(QLabel(texto, objectName="dica", alignment=Qt.AlignCenter))
+    return pagina
+
+
+class JanelaPrincipal(QMainWindow):
+    def __init__(self, repositorio: Repositorio, pasta_dados: Path,
+                 identidade: tuple[str, str] | None = None,
+                 copia_de: str | None = None) -> None:
+        super().__init__()
+        self.repo = repositorio
+        self.pasta_dados = pasta_dados
+        self._pode_editar = True
+
+        self.de_teste = repositorio.banco_de_teste()
+        self.titulo_janela = (
+            f"Gestão de Não Conformidades — MG Centro de Serviços — versão {__version__}"
+            + (" — TESTE" if self.de_teste else ""))
+        self.setWindowTitle(self.titulo_janela)
+        self.setStyleSheet(estilo())
+        instalar_filtro_roda()  # a roda do mouse só rola, nunca muda nada
+
+        self.abas = QTabWidget()
+        self.abas.addTab(self._aba_painel(), ABAS[0])
+        self.abas.addTab(_em_construcao("Registro das RNCs: em construção."), ABAS[1])
+        self.abas.addTab(_em_construcao("Lixeira: em construção."), ABAS[2])
+
+        tela = QVBoxLayout()
+        tela.addLayout(self._cabecalho())
+        self.faixa_teste = QLabel(
+            "VERSÃO DE TESTE — os dados daqui não valem: pode incluir, mudar e excluir à vontade",
+            objectName="faixa_teste", alignment=Qt.AlignCenter)
+        self.faixa_teste.setStyleSheet(f"background: {CORES['aviso_fundo']}; color: #000000; "
+                                       "padding: 4px; font-weight: bold;")
+        if not self.de_teste:
+            self.faixa_teste.hide()
+        tela.addWidget(self.faixa_teste)
+        self.aviso_copia = RotuloClicavel(objectName="aviso_copia", wordWrap=True)
+        self.aviso_copia.setStyleSheet(f"background: {CORES['aviso_fundo']}; color: #000000; "
+                                       "padding: 6px; font-weight: bold;")
+        self.aviso_copia.setCursor(Qt.PointingHandCursor)
+        self.aviso_copia.clicado.connect(self.mudar_pasta_oficial)
+        self.aviso_copia.hide()
+        tela.addWidget(self.aviso_copia)
+        tela.addWidget(self.abas, 1)
+        central = QWidget(objectName="central")
+        central.setLayout(tela)
+        rolagem = QScrollArea(objectName="rolagem_central", widgetResizable=True)
+        rolagem.setFrameShape(QScrollArea.NoFrame)
+        rolagem.setWidget(central)
+        self.setCentralWidget(rolagem)
+
+        # Aviso flutuante ("Salvo", resposta do pedido de edição); some sozinho.
+        self.aviso_salvo = QLabel(self, objectName="aviso_salvo")
+        self.aviso_salvo.hide()
+        self.relogio_salvo = QTimer(self, singleShot=True, interval=3500)
+        self.relogio_salvo.timeout.connect(self._apagar_aviso)
+        self.repo.ao_gravar = self.mostrar_salvo
+
+        # Trava de edição (só quando a janela sabe quem está usando: no programa de verdade).
+        self.identidade = identidade
+        self.observador = ObservadorDeSinal()
+        self.relogio = QTimer(self)
+        self.relogio.setInterval(int(INTERVALO_SINAL.total_seconds() * 1000))
+        self.relogio.timeout.connect(self.a_cada_sinal)
+        self.relogio_pedido = QTimer(self)
+        self.relogio_pedido.setInterval(5000)
+        self.relogio_pedido.timeout.connect(self.verificar_pedido)
+        self.pedido_enviado = False
+        self.situacao_pedido = ""          # "" / "enviado" / "aceito" / "recusado"
+        self.caixa_pedido: QMessageBox | None = None
+        self._pedido_mostrado = None
+        self.ultima_atividade = self.agora()
+        self.liberou_parado_em: datetime.datetime | None = None
+        self.copia_de = copia_de
+        if copia_de is not None:
+            # Cópia: a trava daqui não vale para ninguém, então nunca edita.
+            self.repo.modo_consulta = True
+            self.aplicar_modo(None)
+            pasta = Path(copia_de).parent.parent
+            self.aviso_copia.setText(
+                f"⚠ Esta é uma CÓPIA do banco: o oficial fica em {pasta}. Aqui é só consulta "
+                "e os dados podem estar desatualizados. Se a pasta oficial do programa mudou "
+                "para cá, clique aqui.")
+            self.aviso_copia.show()
+        elif identidade is not None:
+            self._ligar_trava()
+
+    def _ligar_trava(self) -> None:
+        self.tentar_editar()
+        self.relogio.start()
+        self.relogio_pedido.start()
+        QApplication.instance().installEventFilter(self)  # mouse/teclado = não está parado
+
+    # --- Montagem da tela -------------------------------------------------------------------
+
+    def _cabecalho(self) -> QGridLayout:
+        """Logo à esquerda, título centralizado; à direita, o modo (em cima) e a versão."""
+        self.logo = QLabel("")
+        self._pintar_logo()
+        grade = QGridLayout()
+        grade.addWidget(self.logo, 0, 0, Qt.AlignLeft)
+        titulo = f"{TITULO} — TESTE" if self.de_teste else TITULO
+        grade.addWidget(QLabel(titulo, objectName="titulo"), 0, 1)
+        grade.addWidget(QLabel(f"versão {__version__}", objectName="dica"), 0, 2,
+                        Qt.AlignRight | Qt.AlignBottom)
+        self.rotulo_modo = RotuloClicavel("Modo edição", objectName="modo")
+        self.rotulo_modo.clicado.connect(self.pedir_edicao)
+        self.botao_atualizar = QPushButton("Atualizar", objectName="canto")
+        self.botao_atualizar.setToolTip("Mostra agora o que o outro computador mudou "
+                                        "(sozinho, a tela se atualiza a cada 10 segundos).")
+        self.botao_atualizar.clicked.connect(self.atualizar_agora)
+        self.botao_pedir = QPushButton("Pedir edição", objectName="canto")
+        self.botao_pedir.setToolTip("Pede para quem está editando liberar a edição para você.")
+        self.botao_pedir.clicked.connect(self.pedir_edicao)
+        por_icone(self.botao_atualizar, "refresh", CORES["titulo"])
+        por_icone(self.botao_pedir, "back_hand", CORES["titulo"])
+        self.cadeado = QLabel()
+        self.cadeado.setPixmap(pixmap("lock_open", CORES["titulo"], 16))
+        for botao in (self.botao_atualizar, self.botao_pedir):
+            botao.hide()
+        self.botao_tema = QToolButton(objectName="botao_tema")
+        self.botao_tema.setCursor(Qt.PointingHandCursor)
+        self.botao_tema.setIconSize(QSize(20, 20))
+        self.botao_tema.clicked.connect(self.trocar_tema)
+        self._pintar_botao_tema()
+        canto = QHBoxLayout()
+        canto.setSpacing(8)
+        canto.addWidget(self.botao_atualizar)
+        canto.addWidget(self.botao_pedir)
+        canto.addWidget(self.botao_tema)
+        canto.addSpacing(6)
+        canto.addWidget(self.cadeado)
+        canto.addWidget(self.rotulo_modo)
+        grade.addLayout(canto, 0, 2, Qt.AlignRight | Qt.AlignTop)
+        grade.setColumnStretch(0, 1)
+        grade.setColumnStretch(2, 1)  # coluna do mesmo tamanho da do logo → título no centro
+        return grade
+
+    def _aba_painel(self) -> QWidget:
+        """Faixa de caixas do mesmo tamanho (padrão MG); os números chegam nas próximas fases."""
+        pagina = QWidget()
+        coluna = QVBoxLayout(pagina)
+        faixa = QHBoxLayout()
+        self.valores_painel: dict[str, QLabel] = {}
+        for nome, dica in INDICADORES:
+            caixa = QGroupBox(nome)
+            caixa.setToolTip(dica)
+            dentro = QVBoxLayout(caixa)
+            valor = QLabel("—", objectName="indicador", alignment=Qt.AlignCenter)
+            self.valores_painel[nome] = valor
+            dentro.addWidget(valor)
+            explicacao = QLabel(dica, objectName="dica", alignment=Qt.AlignCenter,
+                                wordWrap=True)
+            dentro.addWidget(explicacao)
+            faixa.addWidget(caixa, 1)
+        coluna.addLayout(faixa)
+        coluna.addStretch(1)
+        return pagina
+
+    def _pintar_logo(self) -> None:
+        arquivo_logo = recurso("logo_mg.png", self.pasta_dados)
+        if arquivo_logo.is_file():
+            imagem = QPixmap(str(arquivo_logo)).scaledToHeight(80, Qt.SmoothTransformation)
+            self.logo.setPixmap(logo_com_letra_preta(imagem) if tema_claro() else imagem)
+
+    def _pintar_botao_tema(self) -> None:
+        """No escuro mostra o sol (vai para o claro); no claro, a lua."""
+        claro = tema_claro()
+        self.botao_tema.setIcon(icone("dark_mode" if claro else "light_mode", CORES["titulo"]))
+        self.botao_tema.setToolTip("Mudar para modo escuro" if claro
+                                   else "Mudar para modo claro")
+
+    def trocar_tema(self) -> None:
+        """Claro ↔ escuro na hora, sem fechar nada; guarda a escolha da pessoa."""
+        antigas = dict(CORES)
+        novo = "escuro" if tema_claro() else "claro"
+        aplicar_tema(novo)
+        gravar_tema(novo)
+        repintar_icones(antigas, CORES)
+        self.setStyleSheet(estilo())
+        self._pintar_logo()
+        self._pintar_botao_tema()
+        self.cadeado.setPixmap(pixmap("lock_open" if self._pode_editar else "lock",
+                                      CORES["titulo"], 16))
+
+    # --- Avisos flutuantes ------------------------------------------------------------------
+
+    def mostrar_salvo(self) -> None:
+        self.mostrar_aviso("✔ Salvo", CORES["dentro"], CORES["certo"])
+
+    def mostrar_aviso(self, texto: str, fundo: str, borda: str, ms: int = 3500) -> None:
+        self.aviso_salvo.setText(texto)
+        self.aviso_salvo.setStyleSheet(f"background: {fundo}; color: #ffffff; "
+                                       "font-size: 16pt; font-weight: bold; padding: 8px 40px; "
+                                       f"border: 2px solid {borda}; border-radius: 6px;")
+        self.relogio_salvo.setInterval(ms)
+        self.aviso_salvo.adjustSize()
+        barra = self.abas.tabBar()
+        canto = barra.mapTo(self, barra.rect().topLeft())
+        self.aviso_salvo.move(self.width() - self.aviso_salvo.width() - 24,
+                              canto.y() + (barra.height() - self.aviso_salvo.height()) // 2)
+        self.aviso_salvo.show()
+        self.aviso_salvo.raise_()
+        self.relogio_salvo.stop()
+        QTimer.singleShot(0, self.relogio_salvo.start)
+
+    def _apagar_aviso(self) -> None:
+        self.aviso_salvo.hide()
+        if self.situacao_pedido == "aceito":
+            self.situacao_pedido = ""
+            self._contorno_do_modo()
+
+    def _contorno_do_modo(self) -> None:
+        """Contorno do texto do canto: amarelo = pedido esperando resposta; verde = aceito;
+        vermelho = recusado."""
+        cor = {"enviado": CORES["aviso"], "aceito": CORES["certo"],
+               "recusado": CORES["botao"]}.get(self.situacao_pedido)
+        self.rotulo_modo.setStyleSheet(f"border: 2px solid {cor}; border-radius: 3px;"
+                                       if cor else "")
+
+    # --- Trava de edição --------------------------------------------------------------------
+
+    @staticmethod
+    def agora() -> datetime.datetime:
+        return datetime.datetime.now()
+
+    def tem_alteracao(self) -> bool:
+        """Algo digitado e não salvo (as telas de cadastro respondem a partir da fase 0.2)."""
+        return False
+
+    def tentar_editar(self, assumir_sinal: int | None = None) -> None:
+        usuario, computador = self.identidade
+        try:
+            dono = self.repo.tentar_editar(usuario, computador, self.agora(), assumir_sinal)
+        except ErroDeValidacao:  # banco ocupado: segue como estava e tenta no próximo sinal
+            return
+        self.aplicar_modo(dono)
+
+    def aplicar_modo(self, dono: Trava | None) -> None:
+        """dono None = esta janela edita; senão, modo consulta mostrando quem edita."""
+        pode = dono is None and not self.repo.modo_consulta
+        self.cadeado.setPixmap(pixmap("lock_open" if pode else "lock", CORES["titulo"], 16))
+        estava_consultando = not self._pode_editar
+        self._pode_editar = pode
+        self.setWindowTitle(self.titulo_janela if pode
+                            else f"{self.titulo_janela} — SOMENTE CONSULTA")
+        self.relogio.setInterval(int((INTERVALO_SINAL if pode else INTERVALO_CONSULTA)
+                                     .total_seconds() * 1000))
+        pede = not pode and self.copia_de is None and self.identidade is not None
+        self.botao_pedir.setVisible(pede)
+        self.botao_pedir.setEnabled(not self.pedido_enviado)
+        self.botao_pedir.setText("Pedido enviado" if self.pedido_enviado else "Pedir edição")
+        self.botao_atualizar.setVisible(pede and dono is not None)
+        if pode:
+            if estava_consultando and self.identidade is not None:
+                self.situacao_pedido = "aceito"
+                self.mostrar_aviso("✔ Edição liberada: agora você pode editar",
+                                   CORES["dentro"], CORES["certo"], 6000)
+            self.pedido_enviado = False
+            self.rotulo_modo.setText("Modo edição")
+            self.rotulo_modo.setCursor(Qt.ArrowCursor)
+            self.rotulo_modo.setToolTip("")
+            self._contorno_do_modo()
+            return
+        if self.situacao_pedido == "aceito":
+            self.situacao_pedido = ""
+        self._contorno_do_modo()
+        self.observador.ver(dono.sinal if dono else None, self.agora())
+        if self.copia_de is not None:
+            self.rotulo_modo.setText("Modo consulta - cópia do banco")
+            self.rotulo_modo.setCursor(Qt.ArrowCursor)
+            self.rotulo_modo.setToolTip("Este banco é uma cópia: veja o aviso amarelo.")
+            return
+        texto = f"Modo consulta - {dono.usuario} - {dono.computador}" if dono else "Modo consulta"
+        if self.situacao_pedido in ("enviado", "recusado"):
+            texto += f" - pedido {self.situacao_pedido}"
+        self.rotulo_modo.setText(texto)
+        self.rotulo_modo.setCursor(Qt.PointingHandCursor)
+        self.rotulo_modo.setToolTip("Outra pessoa está editando; aqui só se vê. Clique para pedir "
+                                    "que ela libere a edição.")
+
+    def mudar_pasta_oficial(self) -> None:
+        texto, ok = QInputDialog.getText(
+            self, "A pasta oficial mudou para cá?",
+            "Só confirme se o programa foi MOVIDO para esta pasta e todos vão abrir daqui.\n"
+            "Se esta é só uma cópia, cancele: o que for gravado aqui não vai para o oficial.\n\n"
+            "Digite MUDAR para confirmar:")
+        if ok and not self.confirmar_pasta_oficial(texto):
+            QMessageBox.warning(self, "Não mudou", "Nada foi mudado: era preciso digitar MUDAR.")
+
+    def confirmar_pasta_oficial(self, texto: str) -> bool:
+        """Com MUDAR digitado, este lugar vira o oficial e o programa volta ao normal."""
+        if texto.strip().upper() != "MUDAR":
+            return False
+        self.repo.marcar_pasta_oficial(local_do_banco(self.pasta_dados / NOME_BANCO))
+        self.copia_de = None
+        self.aviso_copia.hide()
+        self.repo.modo_consulta = False
+        if self.identidade is not None:
+            self._ligar_trava()
+        else:
+            self.aplicar_modo(None)
+        return True
+
+    def pedir_edicao(self) -> None:
+        """Clique no texto do modo consulta: pede para quem edita liberar."""
+        if not self.repo.modo_consulta or self.identidade is None or self.copia_de is not None:
+            return
+        usuario, computador = self.identidade
+        try:
+            enviado = self.repo.pedir_edicao(usuario, computador, self.agora())
+        except ErroDeValidacao:
+            return
+        if not enviado:  # ninguém editando: já passa para edição
+            self.tentar_editar()
+            return
+        self.pedido_enviado, self.situacao_pedido = True, "enviado"
+        self.aplicar_modo(self.repo.obter_trava())
+
+    def verificar_pedido(self) -> None:
+        """A cada 5 s. Quem edita: mostra o pedido. Quem pediu: vê se foi liberado ou recusado."""
+        trava = self.repo.obter_trava()
+        if not self.repo.modo_consulta:
+            if trava and trava.pedido_usuario:
+                chave = (trava.pedido_usuario, trava.pedido_computador, trava.pedido_em)
+                if chave != self._pedido_mostrado:
+                    self._pedido_mostrado = chave
+                    self._mostrar_pedido(trava)
+            return
+        if not self.pedido_enviado:
+            return
+        if trava is None:
+            self.tentar_editar()  # liberou: passa para edição
+        elif trava.pedido_usuario is None:
+            self.pedido_enviado, self.situacao_pedido = False, "recusado"
+            self.aplicar_modo(trava)
+            self.mostrar_aviso(f"✖ Pedido recusado: {trava.usuario} continua editando",
+                               CORES["fora"], CORES["botao"], 6000)
+
+    def _mostrar_pedido(self, trava: Trava) -> None:
+        texto = (f"{trava.pedido_usuario} ({trava.pedido_computador}) pediu para editar o "
+                 "programa.\n\nSe liberar, este computador passa para o modo consulta.")
+        if self.tem_alteracao():
+            texto += "\n\nAtenção: há alterações digitadas e não salvas. Salve antes de liberar."
+        caixa = QMessageBox(QMessageBox.Question, "Pedido para editar", texto, parent=self)
+        liberar = caixa.addButton("Liberar agora", QMessageBox.AcceptRole)
+        caixa.addButton("Continuar editando", QMessageBox.RejectRole)
+        caixa.setModal(False)  # não trava o programa de quem está editando
+        caixa.buttonClicked.connect(lambda botao: self.responder_pedido(botao is liberar))
+        self.caixa_pedido = caixa
+        caixa.show()
+
+    def responder_pedido(self, liberar: bool) -> None:
+        if self.caixa_pedido is not None:
+            self.caixa_pedido.close()
+            self.caixa_pedido = None
+        if self.repo.modo_consulta:
+            return
+        if liberar:
+            self.repo.liberar_trava()
+            self.repo.modo_consulta = True
+            self.liberou_parado_em = self.agora()  # não pega de volta sozinho
+            self.aplicar_modo(None)
+        else:
+            self.repo.recusar_pedido()
+
+    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 — nome exigido pelo Qt
+        if evento.type() in (QEvent.MouseButtonPress, QEvent.KeyPress, QEvent.Wheel):
+            self.ultima_atividade = self.agora()
+        return super().eventFilter(objeto, evento)
+
+    def _parado_sem_pendencia(self) -> bool:
+        """30 minutos sem mouse nem teclado e nada digitado sem salvar."""
+        if self.agora() - self.ultima_atividade < TEMPO_PARADO:
+            return False
+        janela_aberta = QApplication.activeModalWidget() is not None
+        return not janela_aberta and not self.tem_alteracao()
+
+    def a_cada_sinal(self) -> None:
+        """Quem edita (a cada 30 s) avisa que continua; quem consulta (a cada 10 s) relê e passa
+        sozinho para edição quando ninguém mais estiver editando."""
+        agora = self.agora()
+        if not self.repo.modo_consulta:
+            if self._parado_sem_pendencia():
+                self.repo.liberar_trava()
+                self.repo.modo_consulta = True
+                self.liberou_parado_em = agora
+                if self.caixa_pedido is not None:
+                    self.caixa_pedido.close()
+                    self.caixa_pedido = None
+                self.aplicar_modo(None)
+            elif not self.repo.dar_sinal(agora):
+                self.aplicar_modo(self.repo.obter_trava())  # outro assumiu: vira consulta
+            return
+        dono = self.repo.obter_trava()
+        self.observador.ver(dono.sinal if dono else None, agora)
+        voltou = self.liberou_parado_em is None or self.ultima_atividade > self.liberou_parado_em
+        if voltou and (dono is None or self.observador.parado(agora)):
+            self.tentar_editar(self.observador.sinal if dono else None)
+        if self.repo.modo_consulta:
+            self.aplicar_modo(self.repo.obter_trava())
+        else:
+            self.liberou_parado_em = None
+
+    def atualizar_agora(self) -> None:
+        """Botão "Atualizar" do modo consulta: o mesmo que acontece sozinho a cada 10 s."""
+        self.a_cada_sinal()
+        if self.repo.modo_consulta:
+            self.mostrar_aviso("↻ Atualizado", "#424242", CORES["borda"], 1500)
+
+    def closeEvent(self, evento) -> None:  # noqa: N802 — nome exigido pelo Qt
+        self.relogio.stop()
+        self.relogio_pedido.stop()
+        if self.identidade is not None and not self.repo.modo_consulta:
+            self.repo.liberar_trava()
+        super().closeEvent(evento)
