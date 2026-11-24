@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
 from gestao_rnc.interface.componentes import BotaoCalendario, CampoComSugestoes
 from gestao_rnc.interface.estilo import estilo
+from gestao_rnc.interface.janela_devolucao import JanelaDevolucao
 from gestao_rnc.interface.tema_icones import por_icone
 from gestao_rnc.regras.codigos import (
     DEFEITOS,
@@ -41,6 +42,7 @@ from gestao_rnc.regras.codigos import (
     ORIGENS,
     defeito_por_extenso,
 )
+from gestao_rnc.regras.devolucao import numero_por_extenso
 from gestao_rnc.regras.prazos import prazo_avaliacao
 from gestao_rnc.regras.rnc import (
     Rnc,
@@ -105,6 +107,8 @@ class JanelaRnc(QDialog):
         linha_chegada.addWidget(self.botao_calendario)
         self.campo_parado = QCheckBox("Sim, o cliente está parado esperando")
         self.campo_parado.setToolTip(DICAS["parado"])
+        self.campo_nf = QLineEdit(placeholderText="Nota fiscal (se houver)")
+        self.campo_of = QLineEdit(placeholderText="Ordem de fabricação (se houver)")
         # Só informativo (pedido de 2026-11-24): sem cronômetro, sem cor, não bloqueia nada.
         self.rotulo_prazo = QLabel(objectName="dica")
         self.rotulo_prazo.setToolTip("4 horas úteis desde a chegada (2 h com o cliente parado). "
@@ -115,6 +119,8 @@ class JanelaRnc(QDialog):
             ("Nº da RNC", self.campo_numero),
             ("Chegada / abertura", linha_chegada),
             ("Cliente parado?", self.campo_parado),
+            ("Nº da NF", self.campo_nf),
+            ("Nº da OF", self.campo_of),
             ("Prazo para avaliar", self.rotulo_prazo),
             ("Lançado por", QLabel(f"{lancado}{quando}", objectName="dica")),
         ])
@@ -168,7 +174,21 @@ class JanelaRnc(QDialog):
         self.campo_disposicao.setToolTip(DICAS["disposicao"])
         self.campo_aprovada = QLineEdit(placeholderText="kg")
         self.campo_reprovada = QLineEdit(placeholderText="kg")
-        self.campo_devolucao = QCheckBox("Sim (a ficha da devolução chega na próxima fase)")
+        self.campo_devolucao = QCheckBox("Sim")
+        self.botao_devolucao = QPushButton("Abrir ficha da devolução")
+        self.botao_devolucao.setToolTip("Ficha do recebimento da devolução (RQ66): pesagem, "
+                                        "análise, diretoria e faturamento.")
+        self.botao_devolucao.clicked.connect(self.abrir_devolucao)
+        self.aviso_devolucao = QLabel(objectName="avisos", wordWrap=True)
+        self.aviso_devolucao.hide()
+        linha_devolucao = QHBoxLayout()
+        linha_devolucao.addWidget(self.campo_devolucao)
+        linha_devolucao.addWidget(self.botao_devolucao)
+        linha_devolucao.addStretch(1)
+        coluna_devolucao = QVBoxLayout()
+        coluna_devolucao.setSpacing(2)
+        coluna_devolucao.addLayout(linha_devolucao)
+        coluna_devolucao.addWidget(self.aviso_devolucao)
         self.rotulo_pdf = QLabel("Nenhum PDF anexado", objectName="dica", wordWrap=True)
         self.botao_pdf = QPushButton("Anexar PDF")
         por_icone(self.botao_pdf, "add", self._cor_titulo())
@@ -183,7 +203,7 @@ class JanelaRnc(QDialog):
             ("Disposição", self.campo_disposicao),
             ("Quantidade aprovada (kg)", self.campo_aprovada),
             ("Quantidade reprovada (kg)", self.campo_reprovada),
-            ("Teve devolução?", self.campo_devolucao),
+            ("Teve devolução?", coluna_devolucao),
             ("PDF digitalizado", linha_pdf),
         ])
 
@@ -226,6 +246,9 @@ class JanelaRnc(QDialog):
         self.campo_chegada.textChanged.connect(self._mostrar_prazo)
         self.campo_parado.toggled.connect(self._mostrar_prazo)
         self._mostrar_prazo()
+        self.ultima_devolucao = None
+        self.campo_devolucao.toggled.connect(self._mostrar_devolucao)
+        self._mostrar_devolucao()
 
     @staticmethod
     def _cor_titulo() -> str:
@@ -259,6 +282,8 @@ class JanelaRnc(QDialog):
         self.campo_aprovada.setText(kg_para_tela(rnc.aprovada_kg))
         self.campo_reprovada.setText(kg_para_tela(rnc.reprovada_kg))
         self.campo_devolucao.setChecked(rnc.teve_devolucao)
+        self.campo_nf.setText(rnc.nf)
+        self.campo_of.setText(rnc.of)
         self.aviso_cliente.hide()
 
     def ler(self) -> tuple[Rnc, list[str]]:
@@ -289,6 +314,7 @@ class JanelaRnc(QDialog):
             aprovada_kg=quantidades["Quantidade aprovada"],
             reprovada_kg=quantidades["Quantidade reprovada"],
             teve_devolucao=self.campo_devolucao.isChecked(),
+            nf=self.campo_nf.text(), of=self.campo_of.text(),
             pdf=base.pdf if base else None,
             lancado_por=base.lancado_por if base else getpass.getuser(),
             criado_em=base.criado_em if base else None, id=base.id if base else None)
@@ -363,7 +389,8 @@ class JanelaRnc(QDialog):
     def _aplicar_modo(self) -> None:
         """Modo consulta: campos travados (nem dá para começar a digitar) e botões escondidos."""
         pode = self.pode_editar
-        for campo in (self.campo_chegada, self.campo_cliente, self.campo_produto,
+        for campo in (self.campo_chegada, self.campo_nf, self.campo_of,
+                      self.campo_cliente, self.campo_produto,
                       self.campo_lote, self.campo_quantidade, self.campo_aprovada,
                       self.campo_reprovada):
             campo.setReadOnly(not pode)
@@ -392,7 +419,42 @@ class JanelaRnc(QDialog):
         caixa.exec()
         return caixa.clickedButton() is criar
 
+    # --- Devolução ------------------------------------------------------------------------
+
+    def _devolucao_gravada(self):
+        return self.repo.obter_devolucao(self.rnc.id) if self.rnc and self.rnc.id else None
+
+    def _mostrar_devolucao(self) -> None:
+        """Botão só com "Teve devolução?" marcado; desmarcar com ficha gravada só avisa."""
+        gravada = self._devolucao_gravada()
+        marcado = self.campo_devolucao.isChecked()
+        self.botao_devolucao.setVisible(marcado and (self.pode_editar or gravada is not None))
+        self.botao_devolucao.setText(
+            f"Abrir ficha da devolução ({numero_por_extenso(gravada.numero)})" if gravada
+            else "Abrir ficha da devolução")
+        texto = (f"⚠ Esta RNC já tem a ficha da devolução {numero_por_extenso(gravada.numero)}"
+                 ": ela não é apagada ao desmarcar." if gravada and not marcado else "")
+        self.aviso_devolucao.setText(texto)
+        self.aviso_devolucao.setVisible(bool(texto))
+
+    def abrir_devolucao(self) -> None:
+        """Abre (ou cria) a ficha da devolução. RNC nova é gravada antes, para ter o vínculo."""
+        if self.rnc is None or self.rnc.id is None or self.pode_editar:
+            if self.pode_editar and not self._gravar():
+                return
+        ficha = JanelaDevolucao(self.repo, self.rnc, self.pode_editar, parent=self)
+        self.ultima_devolucao = ficha
+        ficha.exec()
+        self._mostrar_devolucao()
+
     def salvar(self) -> bool:
+        if not self._gravar():
+            return False
+        self.accept()
+        return True
+
+    def _gravar(self) -> bool:
+        """Grava sem fechar a ficha (Salvar fecha; abrir a devolução continua nela)."""
         if not self.pode_editar:
             return False
         rnc, erros = self.ler()
@@ -420,7 +482,12 @@ class JanelaRnc(QDialog):
             self.mostrar_erros(erro.mensagens)
             return False
         self.rnc = rnc
-        self.accept()
+        self.pdf_escolhido = None
+        self.numero = rnc.numero  # outro computador pode ter usado o número antes
+        self.campo_numero.setText(rnc.numero)
+        self.botao_excluir.setVisible(True)
+        self._atualizar_pdf()
+        self.mostrar_erros([])
         return True
 
     def excluir(self) -> None:

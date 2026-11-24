@@ -23,8 +23,7 @@ AGORA = datetime.datetime(2026, 11, 25, 9, 30)
 @pytest.fixture
 def repo(tmp_path):
     with Repositorio.abrir(tmp_path / "gestao_rnc.db") as repositorio:
-        repositorio.definir_numero_inicial("003/26", "numero_inicial_rrdm")
-        yield repositorio
+        yield repositorio  # sem configurar: começa no padrão 003/26
 
 
 def _rnc(repo, **mudar):
@@ -79,6 +78,12 @@ def test_gravar_numerar_e_alterar(repo):
     assert repo.numeros_rrdm() == {rnc.id: "003/26"}
     segunda = repo.salvar_devolucao(Devolucao(rnc_id=_rnc(repo).id))
     assert segunda.numero == "004/26"
+
+
+def test_numero_inicial_pode_ser_trocado(repo):
+    repo.definir_numero_inicial("010/26", "numero_inicial_rrdm")
+    assert repo.proximo_rrdm(2026) == "010/26"
+    assert repo.proximo_rrdm(2027) == "001/27"
 
 
 def test_uma_devolucao_por_rnc_e_precisa_de_rnc(repo):

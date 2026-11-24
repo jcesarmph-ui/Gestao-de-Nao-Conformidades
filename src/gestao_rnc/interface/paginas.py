@@ -21,17 +21,26 @@ from gestao_rnc.interface.estilo import CORES
 from gestao_rnc.interface.janela_rnc import JanelaRnc
 from gestao_rnc.interface.tema_icones import lupa, por_icone
 from gestao_rnc.regras.codigos import defeito_por_extenso
+from gestao_rnc.regras.devolucao import numero_por_extenso
 from gestao_rnc.regras.padronizacao import chave
 from gestao_rnc.regras.rnc import Rnc, kg_para_tela
 
 COLUNAS = ["Nº", "Chegada", "Cliente / fornecedor", "Lote MG", "Quantidade (kg)", "Defeito",
-           "Origem", "Detectado por", "Disposição"]
+           "Origem", "Detectado por", "Disposição", "Devolução"]
+COLUNA_KG = 4
 
 
-def _linha(rnc: Rnc) -> list[str]:
+def _linha(rnc: Rnc, rrdm: str | None = None) -> list[str]:
+    """Textos da linha. A devolução mostra o nº RRDM (ou "Sim" se marcada sem ficha ainda)."""
+    devolucao = numero_por_extenso(rrdm) if rrdm else ("Sim" if rnc.teve_devolucao else "")
     return [rnc.numero, f"{rnc.chegada:%d/%m/%Y %H:%M}", rnc.cliente, rnc.lote,
             kg_para_tela(rnc.quantidade_kg), defeito_por_extenso(rnc.defeito),
-            rnc.origem or "", rnc.detectado_por or "", rnc.disposicao or ""]
+            rnc.origem or "", rnc.detectado_por or "", rnc.disposicao or "", devolucao]
+
+
+def _texto_da_pesquisa(rnc: Rnc, rrdm: str | None) -> str:
+    """Tudo o que a pesquisa encontra: a linha, mais NF, OF e produto."""
+    return " ".join(_linha(rnc, rrdm) + [rnc.nf, rnc.of, rnc.produto])
 
 
 class PaginaRncs(QWidget):
@@ -44,11 +53,13 @@ class PaginaRncs(QWidget):
         self.repo = repo
         self.pode_editar = True
         self.rncs: list[Rnc] = []
+        self.rrdm: dict[int, str] = {}
         self.ultima_ficha: JanelaRnc | None = None
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(0, 14, 0, 0)
         topo = QHBoxLayout()
-        self.pesquisa = QLineEdit(placeholderText="Pesquisar nº, cliente, lote, defeito")
+        self.pesquisa = QLineEdit(
+            placeholderText="Pesquisar nº, cliente, lote, NF, OF, defeito, RRDM")
         self.pesquisa.setMinimumWidth(420)
         lupa(self.pesquisa, CORES["dica"])
         self.pesquisa.textChanged.connect(self.preencher)
@@ -72,21 +83,23 @@ class PaginaRncs(QWidget):
 
     def atualizar(self) -> None:
         self.rncs = self.repo.listar_rncs()
+        self.rrdm = self.repo.numeros_rrdm()
         self.preencher()
 
     def visiveis(self) -> list[Rnc]:
         procurado = chave(self.pesquisa.text())
         if not procurado:
             return self.rncs
-        return [r for r in self.rncs if procurado in chave(" ".join(_linha(r)))]
+        return [r for r in self.rncs
+                if procurado in chave(_texto_da_pesquisa(r, self.rrdm.get(r.id)))]
 
     def preencher(self) -> None:
         visiveis = self.visiveis()
         self.tabela.setRowCount(len(visiveis))
         for numero, rnc in enumerate(visiveis):
-            for coluna, texto in enumerate(_linha(rnc)):
+            for coluna, texto in enumerate(_linha(rnc, self.rrdm.get(rnc.id))):
                 item = celula(texto, rnc.id)
-                if coluna == 4:
+                if coluna == COLUNA_KG:
                     item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.tabela.setItem(numero, coluna, item)
         total = len(self.rncs)

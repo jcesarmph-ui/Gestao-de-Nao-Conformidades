@@ -12,6 +12,9 @@ from dataclasses import dataclass, field
 from gestao_rnc.regras.rnc import kg_para_tela
 
 PREFIXO = "RRDM"
+# Continua a numeração do papel: a última RQ66 rev.01 vista foi a 002/26. Pode ser trocado
+# pelo metadado `numero_inicial_rrdm`.
+NUMERO_INICIAL = "003/26"
 LINHAS_PESAGEM = 4
 FATURAMENTO = [
     ("fat_entrada_nf", "Lançamento da entrada da NF no sistema"),
