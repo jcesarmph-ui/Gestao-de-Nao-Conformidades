@@ -104,6 +104,7 @@ QTabBar::tab:selected {{ background: {caixa}; border: 1px solid {borda}; border-
                          font-weight: bold; color: {titulo}; }}
 QTableWidget {{ background: {caixa}; gridline-color: {campo_borda}; border: none;
                 selection-background-color: {selecao}; selection-color: {selecao_texto}; }}
+QTableView::item {{ padding: 0 8px; }}
 QTableView[clicavel="true"]::item:hover {{ background: {mouse_tabela}; }}
 QTableView::item:selected, QTableView::item:selected:!active {{
     background: {selecao}; color: {selecao_texto};

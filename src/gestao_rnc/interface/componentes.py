@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gestao_rnc.interface.estilo import CORES
+from gestao_rnc.interface.estilo import CORES, estilo
 from gestao_rnc.interface.tema_icones import por_icone
 from gestao_rnc.regras.padronizacao import chave
 
@@ -196,6 +196,8 @@ class CampoComSugestoes(QLineEdit):
         filtradas = self.filtradas()
         self._modelo.setStringList(filtradas)
         if filtradas and self.text().strip():
+            # A lista é uma janelinha solta: não herda o estilo da tela (contraste do tema).
+            self.sugestoes.popup().setStyleSheet(estilo())
             self.sugestoes.complete()
         else:
             self.sugestoes.popup().hide()
