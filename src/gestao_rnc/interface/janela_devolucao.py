@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -44,7 +45,7 @@ from gestao_rnc.regras.devolucao import (
 )
 from gestao_rnc.regras.rnc import Rnc, kg_do_texto, kg_para_tela
 
-COLUNAS_PESAGEM = ["NF MG", "Vol. / OF", "Peso bruto (kg)", "Tara (kg)", "Líquido (kg)"]
+COLUNAS_PESAGEM = ["NF MG", "Vol. / OF", "Bruto (kg)", "Tara (kg)", "Líquido (kg)"]
 COLUNA_LIQUIDO = 4
 
 
@@ -95,6 +96,7 @@ class ResponsavelEData(QWidget):
         linha.addWidget(self.responsavel, 3)
         linha.addWidget(QLabel("Data"))
         linha.addWidget(self.data, 2)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)  # não estica para baixo
 
 
 class JanelaDevolucao(QDialog):
@@ -147,9 +149,9 @@ class JanelaDevolucao(QDialog):
             liquido.setFlags(Qt.ItemIsEnabled)  # calculado: bruto − tara
             liquido.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.tabela.setItem(linha, COLUNA_LIQUIDO, liquido)
-        altura = (self.tabela.horizontalHeader().sizeHint().height()
-                  + LINHAS_PESAGEM * self.tabela.verticalHeader().defaultSectionSize() + 4)
-        self.tabela.setFixedHeight(altura)
+        self.tabela.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.tabela.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.tabela.setToolTip("Peso bruto e tara em kg; o líquido o programa calcula.")
         self.rotulo_soma = QLabel(objectName="nome_cartao", alignment=Qt.AlignRight)
         caixa_pesagem = QGroupBox("Notas e pesagem")
         coluna_pesagem = QVBoxLayout(caixa_pesagem)
@@ -180,7 +182,7 @@ class JanelaDevolucao(QDialog):
         self.campo_financeiro = self._texto("Comentários do financeiro")
         financeiro = self._caixa("Comentários do financeiro", [("", self.campo_financeiro)])
 
-        conteudo = QWidget()
+        conteudo = QWidget(objectName="central")  # mesmo fundo da tela (tema)
         tela = QVBoxLayout(conteudo)
         for esquerda, direita in ((recebimento, caixa_pesagem), (analise, diretoria),
                                   (faturamento, financeiro)):
@@ -188,7 +190,7 @@ class JanelaDevolucao(QDialog):
             faixa.addWidget(esquerda, 1)
             faixa.addWidget(direita, 1)
             tela.addLayout(faixa)
-        rolagem = QScrollArea(widgetResizable=True)
+        rolagem = QScrollArea(objectName="rolagem_central", widgetResizable=True)
         rolagem.setFrameShape(QScrollArea.NoFrame)
         rolagem.setWidget(conteudo)
         principal = QVBoxLayout(self)
@@ -216,6 +218,14 @@ class JanelaDevolucao(QDialog):
         self._recalcular()
         self._aplicar_modo()
 
+    def showEvent(self, evento) -> None:  # noqa: N802 — nome do Qt
+        """A tabela fica da altura exata das 4 linhas (sem barra de rolagem)."""
+        super().showEvent(evento)
+        self.tabela.resizeRowsToContents()
+        altura = self.tabela.horizontalHeader().height() + 4 + sum(
+            self.tabela.rowHeight(n) for n in range(LINHAS_PESAGEM))
+        self.tabela.setFixedHeight(altura)
+
     @staticmethod
     def _texto(dica: str) -> QPlainTextEdit:
         campo = QPlainTextEdit()
@@ -229,6 +239,8 @@ class JanelaDevolucao(QDialog):
         formulario = QFormLayout(caixa)
         formulario.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
         formulario.setVerticalSpacing(8)
+        formulario.setRowWrapPolicy(QFormLayout.DontWrapRows)
+        formulario.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         for rotulo, campo in linhas:
             if rotulo:
                 formulario.addRow(rotulo, campo)
