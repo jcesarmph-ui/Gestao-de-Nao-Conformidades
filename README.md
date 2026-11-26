@@ -72,6 +72,7 @@ flowchart LR
 - Estudo piloto com uma amostra real antes de programar (Pareto, reincidência, falhas do formulário).
 - Processo desenhado segundo ISO 9001 e IATF 16949 (contenção, causa raiz, ação, eficácia).
 - Cada fase em uma branch com Pull Request; decisões registradas em [`docs/decisoes`](docs/decisoes).
+- Ideias de artigos acadêmicos cruzadas com o código, para as próximas fases, em [`docs/ideias`](docs/ideias).
 
 ### 🗺️ Roteiro
 
