@@ -1,0 +1,66 @@
+"""Fase 0.7: interface nova em QML (casca + Painel). Dados fictícios, modo offscreen."""
+
+import datetime
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from gestao_rnc.dados.repositorio import Repositorio
+from gestao_rnc.interface_qml.app import ProgramaQml
+from gestao_rnc.interface_qml.ponte import PAGINAS, Ponte
+from gestao_rnc.regras.rnc import Rnc
+
+HOJE = datetime.date(2026, 11, 27)
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def repo(tmp_path):
+    with Repositorio.abrir(tmp_path / "gestao_rnc.db") as repositorio:
+        yield repositorio
+
+
+def _rnc(repo, defeito="SUP-01", devolucao=False, dia=HOJE):
+    return repo.incluir_rnc(Rnc(numero="", chegada=datetime.datetime.combine(
+        dia, datetime.time(8)), cliente="Cliente Alfa", defeito=defeito,
+        teve_devolucao=devolucao))
+
+
+def test_ponte_painel(app, repo, tmp_path):
+    _rnc(repo, devolucao=True)
+    _rnc(repo)
+    _rnc(repo, "DIM-01", dia=datetime.date(2025, 6, 1))   # ano passado: fora do Pareto do ano
+    ponte = Ponte(repo, tmp_path, hoje=HOJE)
+    cartoes = {c["nome"]: c["valor"] for c in ponte.cartoes}
+    assert cartoes["RNCs em 2026"] == 2 and cartoes["Devoluções no mês"] == 1
+    assert [p["nome"] for p in ponte.pareto] == ["Oxidação"]
+    assert ponte.ultimas[0]["etiqueta"] == "Falta preencher"
+    assert ponte.ultimas[0]["cor"] == "aviso"
+    assert ponte.paginas == PAGINAS and ponte.versao
+
+
+def test_trocar_tema_grava_a_escolha(app, repo, tmp_path):
+    gravados = []
+    ponte = Ponte(repo, tmp_path, "escuro", ao_trocar_tema=gravados.append)
+    escuro = ponte.cores["fundo"]
+    ponte.trocarTema()
+    assert ponte.tema == "claro" and gravados == ["claro"]
+    assert ponte.cores["fundo"] != escuro
+
+
+def test_janela_qml_abre(app, repo, tmp_path):
+    _rnc(repo)
+    programa = ProgramaQml(repo, tmp_path, gravar=lambda _t: None, hoje=HOJE)
+    assert "versão" in programa.janela.property("title")
+    pedidos = []
+    programa.ponte.pediuPagina.connect(pedidos.append)
+    programa.ponte.abrirPagina(0)          # Painel já é QML: não pede a tela antiga
+    programa.ponte.abrirPagina(1)
+    assert pedidos == [1]
+    programa.abrir_pagina_antiga(1)        # RNCs ainda na tela antiga
+    assert programa.janela_antiga.paginas.currentIndex() == 1
+    programa.janela_antiga.close()
