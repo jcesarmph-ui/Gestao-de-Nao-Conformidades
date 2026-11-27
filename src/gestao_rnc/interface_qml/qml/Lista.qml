@@ -8,7 +8,8 @@ ComboBox {
     property var cor: ponte.cores
     property string chave
     property string ajuda
-    readonly property var itens: [{ valor: "", texto: "— escolha —" }].concat(ficha.opcoes[chave])
+    property string grupo: chave   // de onde vêm as opções (ex.: as 8 linhas do D6 usam "tipo")
+    readonly property var itens: [{ valor: "", texto: "— escolha —" }].concat(ficha.opcoes[grupo])
 
     model: itens
     textRole: "texto"

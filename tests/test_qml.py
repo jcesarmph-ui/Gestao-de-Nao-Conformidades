@@ -172,3 +172,43 @@ def test_devolucao_qml_na_mesma_janela(app, repo, tmp_path):
     assert gravada.fat_sefaz and gravada.recebida_em == datetime.date(2026, 11, 20)
     assert [p.liquido_kg for p in gravada.pesagens] == [650, 300]
     janela.close()
+
+
+def test_acao_qml_pela_rnc_e_pela_lista(app, repo, tmp_path):
+    from gestao_rnc.regras.acao_corretiva import AcaoCorretiva  # noqa: F401
+    rnc = _rnc(repo)
+    janela = JanelaQml(repo, tmp_path)
+    janela.abrir_ficha(rnc)
+    janela.ficha.abrirAcao()
+    assert janela.paginas.currentWidget() is janela.acao_qml
+    acao = janela.acao
+    assert acao.numero == "AC 001/26" and acao.nova
+    assert acao.campos["titulo"] == "Oxidação — Cliente Alfa"
+    assert [r["marcada"] for r in acao.rncs] == [True]
+    acao.definir("pessoa", "Ana Qualidade")
+    acao.adicionarPessoa()
+    acao.adicionarPessoa()                               # vazio: nada
+    assert acao.pessoasEquipe == ["Ana Qualidade"]
+    acao.definir("ish3", "Plástico rasgado\nSobra velha")
+    acao.definir("po0", "Umidade entrou")
+    acao.definir("causa_oc", "Sem troca do plástico")
+    acao.definir("t0_desc", "Trocar plástico das sobras")
+    acao.definir("t0_tipo", "Corretiva")
+    acao.definir("t0_custo", "350")
+    acao.definir("t0_concl", "01/12/2026")
+    assert acao.custoTotal == "R$ 350,00"
+    assert acao.situacao == "D3 — contenção"
+    assert "D6: a ação 1 está sem responsável ou prazo." in acao.pendentes
+    assert acao.salvar()
+    assert janela.paginas.currentWidget() is janela.ficha_qml        # voltou à RNC
+    assert janela.ficha.botaoAcao == "Abrir AC 001/26"
+    gravada = repo.listar_acoes()[0]
+    assert gravada.ishikawa == {"Material": ["Plástico rasgado", "Sobra velha"]}
+    assert gravada.equipe == ["Ana Qualidade"] and gravada.tarefas[0].custo == 350
+    assert gravada.porques_ocorrencia == ["Umidade entrou"]
+    janela.abrir_pagina(2)                                           # lista de ações
+    janela.pagina_acoes.abrir(gravada)
+    assert janela.paginas.currentWidget() is janela.acao_qml
+    janela.acao.voltar()
+    assert janela.paginas.currentWidget() is janela.pagina_acoes
+    janela.close()

@@ -24,6 +24,7 @@ from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_atual
 from gestao_rnc.interface.janela import LARGURA_MENU, JanelaPrincipal
 from gestao_rnc.interface.preferencias import ler_tema
 from gestao_rnc.interface.recursos import recurso
+from gestao_rnc.interface_qml.ficha_acao import FichaAcao
 from gestao_rnc.interface_qml.ficha_devolucao import FichaDevolucao
 from gestao_rnc.interface_qml.ficha_rnc import FichaRnc
 from gestao_rnc.interface_qml.pagina_rncs import PaginaRncsQml
@@ -66,6 +67,15 @@ class JanelaQml(JanelaPrincipal):
         self.devolucao_qml.setMinimumHeight(760)
         self.paginas.addWidget(self.devolucao_qml)
         self.ficha.ao_abrir_devolucao = self.abrir_devolucao
+        # Ação corretiva (8D): página aberta pela RNC ou pela lista de ações.
+        self.acao = FichaAcao(self.repo, self)
+        self.acao.terminou.connect(self._acao_terminou)
+        self.acao_qml = self._quadro_qml("FichaAcao.qml", {"ficha": self.acao})
+        self.acao_qml.setMinimumHeight(760)
+        self.paginas.addWidget(self.acao_qml)
+        self.volta_da_acao: QWidget | None = None
+        self.ficha.ao_abrir_acao = self.abrir_acao
+        self.pagina_acoes.abrir = lambda acao: self.abrir_acao(acao, None, self._pode_editar)
 
     def _ponte(self) -> Ponte:
         if not hasattr(self, "ponte"):
@@ -135,6 +145,19 @@ class JanelaQml(JanelaPrincipal):
         if gravou:
             self.atualizar_dados()
 
+    def abrir_acao(self, acao, rnc, pode_editar: bool) -> None:
+        """Abre a ação; "Voltar" leva de volta à página de onde veio (RNC ou lista)."""
+        self.volta_da_acao = self.paginas.currentWidget()
+        self.acao.abrir(acao, rnc, pode_editar)
+        self.paginas.setCurrentWidget(self.acao_qml)
+        self._ponte().marcar_pagina(1 if self.volta_da_acao is self.ficha_qml else 2)
+
+    def _acao_terminou(self, gravou: bool) -> None:
+        self.paginas.setCurrentWidget(self.volta_da_acao or self.pagina_acoes)
+        self.ficha.mudou.emit()   # botão "Abrir AC …" na RNC
+        if gravou:
+            self.atualizar_dados()
+
     def _ficha_aberta(self):
         """A ficha (RNC ou devolução) que está na tela, ou None."""
         atual = self.paginas.currentWidget()
@@ -142,6 +165,8 @@ class JanelaQml(JanelaPrincipal):
             return self.ficha
         if atual is getattr(self, "devolucao_qml", None):
             return self.devolucao
+        if atual is getattr(self, "acao_qml", None):
+            return self.acao
         return None
 
     def _pode_sair_da_ficha(self) -> bool:
@@ -158,7 +183,8 @@ class JanelaQml(JanelaPrincipal):
         return False
 
     def tem_alteracao(self) -> bool:
-        abertas = (getattr(self, "ficha", None), getattr(self, "devolucao", None))
+        abertas = (getattr(self, "ficha", None), getattr(self, "devolucao", None),
+                   getattr(self, "acao", None))
         return super().tem_alteracao() or any(f and f.alterado for f in abertas)
 
     def atualizar_dados(self) -> None:
@@ -167,7 +193,7 @@ class JanelaQml(JanelaPrincipal):
 
     def _quadros(self) -> list[QQuickWidget]:
         return [self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml,
-                self.devolucao_qml]
+                self.devolucao_qml, self.acao_qml]
 
     def encerrar(self) -> None:
         """Desmonta as telas QML na ordem certa ao fechar o programa."""

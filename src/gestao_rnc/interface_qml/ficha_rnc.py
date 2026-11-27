@@ -87,6 +87,7 @@ class FichaRnc(QObject):
         self._erros: list[str] = []
         self.ultima_devolucao = self.ultima_acao = self.ultimas_licoes = None
         self.ao_abrir_devolucao = None   # a janela QML abre a devolução como página
+        self.ao_abrir_acao = None        # ... e a ação corretiva
         self.abrir(None)
 
     # --- Abrir -----------------------------------------------------------------------------
@@ -342,6 +343,9 @@ class FichaRnc(QObject):
             return
         ligadas = self._acoes_ligadas()
         acao = self.repo.obter_acao(ligadas[0][0]) if ligadas else None
+        if self.ao_abrir_acao is not None:
+            self.ao_abrir_acao(acao, self.rnc, self.pode_editar)
+            return
         ficha = JanelaAcao(self.repo, acao, rnc=self.rnc, pode_editar=self.pode_editar,
                            parent=self.janela)
         self.ultima_acao = ficha
