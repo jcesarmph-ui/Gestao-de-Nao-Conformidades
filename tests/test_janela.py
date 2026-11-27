@@ -27,7 +27,8 @@ def test_titulo_e_versao(app, repo, tmp_path):
     janela = JanelaPrincipal(repo, tmp_path)
     assert __version__ in janela.windowTitle()
     assert TITULO == "GESTÃO DE NÃO CONFORMIDADES"
-    menu = ["Painel", "RNCs", "Ações corretivas", "Lições aprendidas", "Lixeira"]
+    menu = ["Painel", "RNCs", "Ações corretivas", "Lições aprendidas", "Indicadores",
+            "Lixeira"]
     assert [item.text() for item in janela.itens_menu] == menu
     assert janela.itens_menu[0].isChecked()
 

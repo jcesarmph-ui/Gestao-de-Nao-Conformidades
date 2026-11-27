@@ -32,6 +32,7 @@ from gestao_rnc.dados.local_banco import local_do_banco
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio, Trava
 from gestao_rnc.interface.componentes import RotuloClicavel, instalar_filtro_roda
 from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_claro
+from gestao_rnc.interface.pagina_indicadores import PaginaIndicadores
 from gestao_rnc.interface.paginas import (
     PaginaAcoes,
     PaginaLicoes,
@@ -61,8 +62,8 @@ INDICADORES = [
     ("Eficácia a verificar", "Ações implantadas que precisam ser conferidas: o problema voltou?"),
     ("Reincidência sem ação", "Mesmo defeito repetido sem ação corretiva aberta"),
 ]
-# Páginas do menu lateral (Indicadores chega numa fase seguinte).
-PAGINAS = ["Painel", "RNCs", "Ações corretivas", "Lições aprendidas", "Lixeira"]
+# Páginas do menu lateral (Indicadores na fase 0.6).
+PAGINAS = ["Painel", "RNCs", "Ações corretivas", "Lições aprendidas", "Indicadores", "Lixeira"]
 LARGURA_MENU = 250
 
 
@@ -88,13 +89,15 @@ class JanelaPrincipal(QMainWindow):
         self.pagina_rncs = PaginaRncs(repositorio)
         self.pagina_acoes = PaginaAcoes(repositorio)
         self.pagina_licoes = PaginaLicoes(repositorio)
+        self.pagina_indicadores = PaginaIndicadores(repositorio)
         self.pagina_lixeira = PaginaLixeira(repositorio)
         self.paginas.addWidget(self.pagina_rncs)
         self.paginas.addWidget(self.pagina_acoes)
         self.paginas.addWidget(self.pagina_licoes)
+        self.paginas.addWidget(self.pagina_indicadores)
         self.paginas.addWidget(self.pagina_lixeira)
         for pagina in (self.pagina_rncs, self.pagina_acoes, self.pagina_licoes,
-                       self.pagina_lixeira):
+                       self.pagina_indicadores, self.pagina_lixeira):
             pagina.mudou.connect(self.atualizar_dados)
         self.atualizar_dados()
 
@@ -204,6 +207,7 @@ class JanelaPrincipal(QMainWindow):
         self.pagina_rncs.atualizar()
         self.pagina_acoes.atualizar()
         self.pagina_licoes.atualizar()
+        self.pagina_indicadores.atualizar()
         self.pagina_lixeira.atualizar()
         rncs = self.pagina_rncs.rncs
         self.valores_painel["RNCs abertas"].setText(str(len(rncs)))
