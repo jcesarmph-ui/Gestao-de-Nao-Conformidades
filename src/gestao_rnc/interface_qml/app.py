@@ -24,6 +24,7 @@ from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_atual
 from gestao_rnc.interface.janela import LARGURA_MENU, JanelaPrincipal
 from gestao_rnc.interface.preferencias import ler_tema
 from gestao_rnc.interface.recursos import recurso
+from gestao_rnc.interface_qml.pagina_rncs import PaginaRncsQml
 from gestao_rnc.interface_qml.ponte import TEMAS, Ponte
 
 PASTA_QML = Path(__file__).parent / "qml"
@@ -63,6 +64,9 @@ class JanelaQml(JanelaPrincipal):
             raise RuntimeError(f"Erro no {arquivo}: {quadro.errors()}")
         return quadro
 
+    def _criar_pagina_rncs(self) -> QWidget:
+        return PaginaRncsQml(self.repo, self._ponte())
+
     def _menu_lateral(self) -> QWidget:
         self.itens_menu = []
         self.logo = QLabel()   # o logo agora é desenhado no QML
@@ -93,7 +97,7 @@ class JanelaQml(JanelaPrincipal):
         CORES.update(CORES_ANTIGAS[tema_atual()])
         self.setStyleSheet(estilo())
         self._ponte().definir_tema(tema_atual())
-        for quadro in (self.menu_qml, self.painel_qml):
+        for quadro in (self.menu_qml, self.painel_qml, self.pagina_rncs):
             quadro.setClearColor(QColor(TEMAS[tema_atual()]["fundo"]))
 
 

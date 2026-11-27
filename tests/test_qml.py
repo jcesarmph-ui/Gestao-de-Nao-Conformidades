@@ -66,3 +66,21 @@ def test_menu_troca_a_pagina_na_mesma_janela(app, repo, tmp_path):
     janela.trocar_tema()
     assert janela.ponte.tema == janela.ponte.tema  # QML acompanha sem erro
     janela.close()
+
+
+def test_lista_de_rncs_em_qml(app, repo, tmp_path, monkeypatch):
+    _rnc(repo)
+    _rnc(repo, "DIM-01")
+    janela = JanelaQml(repo, tmp_path)
+    pagina = janela.pagina_rncs
+    assert pagina.lista.contagem == "2 RNCs"
+    pagina.lista.pesquisar("espessura")              # sem acento/maiúscula também acha
+    assert [li["defeito"] for li in pagina.lista.linhas] == ["DIM-01 Espessura"]
+    assert pagina.lista.contagem == "1 de 2"
+    abertas = []
+    monkeypatch.setattr(pagina, "abrir", abertas.append)
+    pagina.lista.abrir(0)                             # NOVA RNC
+    assert abertas == [None]
+    pagina.definir_modo(False)
+    assert not pagina.lista.podeEditar
+    janela.close()

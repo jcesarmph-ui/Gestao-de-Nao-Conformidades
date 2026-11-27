@@ -86,7 +86,7 @@ class JanelaPrincipal(QMainWindow):
 
         self.paginas = QStackedWidget()
         self.paginas.addWidget(self._pagina_painel())
-        self.pagina_rncs = PaginaRncs(repositorio)
+        self.pagina_rncs = self._criar_pagina_rncs()
         self.pagina_acoes = PaginaAcoes(repositorio)
         self.pagina_licoes = PaginaLicoes(repositorio)
         self.pagina_indicadores = PaginaIndicadores(repositorio)
@@ -168,6 +168,10 @@ class JanelaPrincipal(QMainWindow):
             self.aviso_copia.show()
         elif identidade is not None:
             self._ligar_trava()
+
+    def _criar_pagina_rncs(self) -> QWidget:
+        """Lista de RNCs (a interface QML troca por uma página própria)."""
+        return PaginaRncs(self.repo)
 
     def _ligar_trava(self) -> None:
         self.tentar_editar()
