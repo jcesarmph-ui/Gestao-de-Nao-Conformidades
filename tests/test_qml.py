@@ -212,3 +212,34 @@ def test_acao_qml_pela_rnc_e_pela_lista(app, repo, tmp_path):
     janela.acao.voltar()
     assert janela.paginas.currentWidget() is janela.pagina_acoes
     janela.close()
+
+
+def test_listas_de_acoes_e_licoes_e_ficha_da_licao(app, repo, tmp_path):
+    from gestao_rnc.regras.acao_corretiva import AcaoCorretiva
+    rnc = _rnc(repo)
+    repo.salvar_acao(AcaoCorretiva(rnc_ids=[rnc.id], titulo="Oxidação nas sobras"))
+    janela = JanelaQml(repo, tmp_path)
+    acoes = janela.pagina_acoes
+    assert acoes.lista.contagem == "1 ação"
+    acoes.lista.pesquisar("sobras")
+    assert [li["titulo"] for li in acoes.lista.linhas] == ["Oxidação nas sobras"]
+    janela.abrir_pagina(2)
+    acoes.lista.abrir(acoes.lista.linhas[0]["id"])
+    assert janela.paginas.currentWidget() is janela.acao_qml
+    janela.acao.abrirLicao()                                     # D8 → lição já preenchida
+    assert janela.paginas.currentWidget() is janela.licao_qml
+    licao = janela.licao
+    assert licao.campos["titulo"] == "Oxidação nas sobras" and licao.nova
+    assert "o que aprendemos" in licao.pendentes
+    licao.definir("aprendizado", "Inspecionar sobra parada antes de vender.")
+    assert licao.salvar()
+    assert janela.paginas.currentWidget() is janela.acao_qml     # voltou ao D8
+    assert janela.acao.botaoLicao == "Abrir lição aprendida"
+    assert janela.pagina_licoes.lista.contagem == "1 lição"
+    janela.abrir_pagina(3)
+    janela.pagina_licoes.lista.abrir(0)                          # NOVA LIÇÃO
+    assert janela.licao.nova and not janela.licao.salvar()       # falta o título
+    assert "título" in janela.licao.erros
+    janela.licao.voltar()
+    assert janela.paginas.currentWidget() is janela.pagina_licoes
+    janela.close()

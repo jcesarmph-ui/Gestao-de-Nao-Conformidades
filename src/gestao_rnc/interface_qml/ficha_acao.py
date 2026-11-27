@@ -78,6 +78,7 @@ class FichaAcao(QObject):
         self.gravou = False
         self._erros: list[str] = []
         self.ultima_licao = None
+        self.ao_abrir_licao = None   # a janela QML abre a lição como página
 
     # --- Abrir -----------------------------------------------------------------------------
 
@@ -329,6 +330,9 @@ class FichaAcao(QObject):
             defeitos = [r.defeito for r in rncs if r and r.defeito]
             licao = da_acao(self.acao, max(set(defeitos), key=defeitos.count) if defeitos
                             else None, getpass.getuser(), datetime.date.today())
+        if self.ao_abrir_licao is not None:
+            self.ao_abrir_licao(licao, self.pode_editar)
+            return
         ficha = JanelaLicao(self.repo, licao, self.pode_editar, parent=self.janela)
         self.ultima_licao = ficha
         ficha.exec()

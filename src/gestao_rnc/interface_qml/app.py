@@ -26,8 +26,13 @@ from gestao_rnc.interface.preferencias import ler_tema
 from gestao_rnc.interface.recursos import recurso
 from gestao_rnc.interface_qml.ficha_acao import FichaAcao
 from gestao_rnc.interface_qml.ficha_devolucao import FichaDevolucao
+from gestao_rnc.interface_qml.ficha_licao import FichaLicao
 from gestao_rnc.interface_qml.ficha_rnc import FichaRnc
-from gestao_rnc.interface_qml.pagina_rncs import PaginaRncsQml
+from gestao_rnc.interface_qml.pagina_rncs import (
+    PaginaAcoesQml,
+    PaginaLicoesQml,
+    PaginaRncsQml,
+)
 from gestao_rnc.interface_qml.ponte import TEMAS, Ponte
 
 PASTA_QML = Path(__file__).parent / "qml"
@@ -75,7 +80,16 @@ class JanelaQml(JanelaPrincipal):
         self.paginas.addWidget(self.acao_qml)
         self.volta_da_acao: QWidget | None = None
         self.ficha.ao_abrir_acao = self.abrir_acao
-        self.pagina_acoes.abrir = lambda acao: self.abrir_acao(acao, None, self._pode_editar)
+        self.pagina_acoes.ao_abrir = lambda acao: self.abrir_acao(acao, None, self._pode_editar)
+        # Lição aprendida: página aberta pela lista de lições ou pelo D8 da ação.
+        self.licao = FichaLicao(self.repo, self)
+        self.licao.terminou.connect(self._licao_terminou)
+        self.licao_qml = self._quadro_qml("FichaLicao.qml", {"ficha": self.licao})
+        self.licao_qml.setMinimumHeight(760)
+        self.paginas.addWidget(self.licao_qml)
+        self.volta_da_licao: QWidget | None = None
+        self.pagina_licoes.ao_abrir = lambda licao: self.abrir_licao(licao, self._pode_editar)
+        self.acao.ao_abrir_licao = self.abrir_licao
 
     def _ponte(self) -> Ponte:
         if not hasattr(self, "ponte"):
@@ -97,6 +111,12 @@ class JanelaQml(JanelaPrincipal):
 
     def _criar_pagina_rncs(self) -> QWidget:
         return PaginaRncsQml(self.repo, self._ponte())
+
+    def _criar_pagina_acoes(self) -> QWidget:
+        return PaginaAcoesQml(self.repo, self._ponte())
+
+    def _criar_pagina_licoes(self) -> QWidget:
+        return PaginaLicoesQml(self.repo, self._ponte())
 
     def _menu_lateral(self) -> QWidget:
         self.itens_menu = []
@@ -158,6 +178,18 @@ class JanelaQml(JanelaPrincipal):
         if gravou:
             self.atualizar_dados()
 
+    def abrir_licao(self, licao, pode_editar: bool) -> None:
+        self.volta_da_licao = self.paginas.currentWidget()
+        self.licao.abrir(licao, pode_editar)
+        self.paginas.setCurrentWidget(self.licao_qml)
+        self._ponte().marcar_pagina(3 if self.volta_da_licao is self.pagina_licoes else 2)
+
+    def _licao_terminou(self, gravou: bool) -> None:
+        self.paginas.setCurrentWidget(self.volta_da_licao or self.pagina_licoes)
+        self.acao.mudou.emit()    # botão "Abrir lição aprendida" no D8
+        if gravou:
+            self.atualizar_dados()
+
     def _ficha_aberta(self):
         """A ficha (RNC ou devolução) que está na tela, ou None."""
         atual = self.paginas.currentWidget()
@@ -167,6 +199,8 @@ class JanelaQml(JanelaPrincipal):
             return self.devolucao
         if atual is getattr(self, "acao_qml", None):
             return self.acao
+        if atual is getattr(self, "licao_qml", None):
+            return self.licao
         return None
 
     def _pode_sair_da_ficha(self) -> bool:
@@ -184,7 +218,7 @@ class JanelaQml(JanelaPrincipal):
 
     def tem_alteracao(self) -> bool:
         abertas = (getattr(self, "ficha", None), getattr(self, "devolucao", None),
-                   getattr(self, "acao", None))
+                   getattr(self, "acao", None), getattr(self, "licao", None))
         return super().tem_alteracao() or any(f and f.alterado for f in abertas)
 
     def atualizar_dados(self) -> None:
@@ -193,7 +227,8 @@ class JanelaQml(JanelaPrincipal):
 
     def _quadros(self) -> list[QQuickWidget]:
         return [self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml,
-                self.devolucao_qml, self.acao_qml]
+                self.devolucao_qml, self.acao_qml, self.licao_qml, self.pagina_acoes,
+                self.pagina_licoes]
 
     def encerrar(self) -> None:
         """Desmonta as telas QML na ordem certa ao fechar o programa."""

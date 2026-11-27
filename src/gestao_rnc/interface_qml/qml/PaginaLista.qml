@@ -1,4 +1,5 @@
-// Página RNCs: pesquisa, contagem e NOVA RNC em cima; a lista num cartão arredondado.
+// Página de lista (RNCs, Ações, Lições): pesquisa, contagem e botão NOVO em cima; a lista
+// num cartão arredondado. As colunas vêm de `lista.colunas` (pagina_rncs.py).
 // A linha inteira é clicável (clareia com o mouse, mãozinha) e sempre abre a ficha.
 import QtQuick
 import QtQuick.Controls
@@ -9,20 +10,7 @@ ColumnLayout {
     property var cor: ponte.cores
     spacing: 16
 
-    // Colunas: peso da largura (divide o espaço que sobra) e alinhamento.
-    readonly property var colunas: [
-        { titulo: "Nº", chave: "numero", peso: 0.6, negrito: true },
-        { titulo: "Chegada", chave: "chegada", peso: 1.15 },
-        { titulo: "Cliente / fornecedor", chave: "cliente", peso: 1.6 },
-        { titulo: "Lote MG", chave: "lote", peso: 0.7 },
-        { titulo: "Quantidade (kg)", chave: "kg", peso: 1.15, direita: true },
-        { titulo: "Defeito", chave: "defeito", peso: 1.75 },
-        { titulo: "Origem", chave: "origem", peso: 1.2 },
-        { titulo: "Detectado por", chave: "detectado", peso: 1.05 },
-        { titulo: "Disposição", chave: "disposicao", peso: 1.15 },
-        { titulo: "Devolução", chave: "devolucao", peso: 0.95, etiqueta: "dica" },
-        { titulo: "Ação corretiva", chave: "acao", peso: 0.95, etiqueta: "info" }
-    ]
+    readonly property var colunas: lista.colunas
     readonly property real somaPesos: colunas.reduce((a, c) => a + c.peso, 0)
 
     // Faixa de cima.
@@ -54,7 +42,7 @@ ColumnLayout {
                 onTextChanged: lista.pesquisar(text)
                 Text {
                     visible: !campo.text
-                    text: "Pesquisar nº, cliente, lote, NF, OF, defeito, RRDM, AC"
+                    text: lista.textoPesquisa
                     color: cor.dica; font.pixelSize: 16; font.italic: true
                 }
             }
@@ -62,10 +50,17 @@ ColumnLayout {
         Text { text: lista.contagem; color: cor.dica; font.pixelSize: 15; font.italic: true }
         Item { Layout.fillWidth: true }
         BotaoPrincipal {
-            texto: "NOVA RNC"; cor: pagina.cor
+            texto: lista.botaoNovo; cor: pagina.cor
             visible: lista.podeEditar
             onClicado: lista.abrir(0)
         }
+    }
+
+    Text {
+        visible: lista.dica !== ""
+        text: lista.dica
+        color: cor.dica; font.pixelSize: 15; font.italic: true; wrapMode: Text.Wrap
+        Layout.fillWidth: true
     }
 
     // A lista.
@@ -78,7 +73,7 @@ ColumnLayout {
         Text {
             anchors.centerIn: parent
             visible: lista.vazia
-            text: "Nenhuma RNC ainda. Clique em NOVA RNC para lançar a primeira."
+            text: lista.textoVazio
             color: cor.dica; font.pixelSize: 16; font.italic: true
         }
 
