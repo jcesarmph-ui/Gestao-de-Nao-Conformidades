@@ -86,6 +86,7 @@ class FichaRnc(QObject):
         self.nomes: list[str] = []
         self._erros: list[str] = []
         self.ultima_devolucao = self.ultima_acao = self.ultimas_licoes = None
+        self.ao_abrir_devolucao = None   # a janela QML abre a devolução como página
         self.abrir(None)
 
     # --- Abrir -----------------------------------------------------------------------------
@@ -324,6 +325,9 @@ class FichaRnc(QObject):
         from gestao_rnc.interface.janela_devolucao import JanelaDevolucao
 
         if self.pode_editar and not self._gravar():
+            return
+        if self.ao_abrir_devolucao is not None:
+            self.ao_abrir_devolucao(self.rnc, self.pode_editar)
             return
         ficha = JanelaDevolucao(self.repo, self.rnc, self.pode_editar, parent=self.janela)
         self.ultima_devolucao = ficha

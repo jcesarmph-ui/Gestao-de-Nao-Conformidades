@@ -24,6 +24,7 @@ from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_atual
 from gestao_rnc.interface.janela import LARGURA_MENU, JanelaPrincipal
 from gestao_rnc.interface.preferencias import ler_tema
 from gestao_rnc.interface.recursos import recurso
+from gestao_rnc.interface_qml.ficha_devolucao import FichaDevolucao
 from gestao_rnc.interface_qml.ficha_rnc import FichaRnc
 from gestao_rnc.interface_qml.pagina_rncs import PaginaRncsQml
 from gestao_rnc.interface_qml.ponte import TEMAS, Ponte
@@ -58,6 +59,13 @@ class JanelaQml(JanelaPrincipal):
         self.ficha_qml.setMinimumHeight(760)
         self.paginas.addWidget(self.ficha_qml)
         self.pagina_rncs.ao_abrir = self.abrir_ficha
+        # Devolução (RQ66): página aberta pela ficha da RNC, com "Voltar à RNC".
+        self.devolucao = FichaDevolucao(self.repo, self)
+        self.devolucao.terminou.connect(self._devolucao_terminou)
+        self.devolucao_qml = self._quadro_qml("FichaDevolucao.qml", {"ficha": self.devolucao})
+        self.devolucao_qml.setMinimumHeight(760)
+        self.paginas.addWidget(self.devolucao_qml)
+        self.ficha.ao_abrir_devolucao = self.abrir_devolucao
 
     def _ponte(self) -> Ponte:
         if not hasattr(self, "ponte"):
@@ -117,31 +125,53 @@ class JanelaQml(JanelaPrincipal):
         if gravou:
             self.atualizar_dados()
 
+    def abrir_devolucao(self, rnc, pode_editar: bool) -> None:
+        self.devolucao.abrir(rnc, pode_editar)
+        self.paginas.setCurrentWidget(self.devolucao_qml)
+
+    def _devolucao_terminou(self, gravou: bool) -> None:
+        self.paginas.setCurrentWidget(self.ficha_qml)
+        self.ficha.mudou.emit()   # botão "Abrir ficha da devolução (RRDM …)"
+        if gravou:
+            self.atualizar_dados()
+
+    def _ficha_aberta(self):
+        """A ficha (RNC ou devolução) que está na tela, ou None."""
+        atual = self.paginas.currentWidget()
+        if atual is getattr(self, "ficha_qml", None):
+            return self.ficha
+        if atual is getattr(self, "devolucao_qml", None):
+            return self.devolucao
+        return None
+
     def _pode_sair_da_ficha(self) -> bool:
-        """Saindo da ficha pelo menu com algo digitado sem salvar: pergunta antes."""
-        ficha = getattr(self, "ficha", None)
-        if (ficha is None or self.paginas.currentWidget() is not self.ficha_qml
-                or not (ficha.alterado and ficha.pode_editar)):
+        """Saindo de uma ficha pelo menu com algo digitado sem salvar: pergunta antes."""
+        ficha = self._ficha_aberta()
+        if ficha is None or not (ficha.alterado and ficha.pode_editar):
             return True
         resposta = QMessageBox.question(
             self, "Sair sem salvar",
-            "Há mudanças nesta RNC que não foram salvas.\n\nSair mesmo assim?")
+            "Há mudanças nesta ficha que não foram salvas.\n\nSair mesmo assim?")
         if resposta == QMessageBox.Yes:
             ficha.alterado = False
             return True
         return False
 
     def tem_alteracao(self) -> bool:
-        ficha = getattr(self, "ficha", None)
-        return super().tem_alteracao() or bool(ficha and ficha.alterado)
+        abertas = (getattr(self, "ficha", None), getattr(self, "devolucao", None))
+        return super().tem_alteracao() or any(f and f.alterado for f in abertas)
 
     def atualizar_dados(self) -> None:
         super().atualizar_dados()
         self._ponte().atualizar()
 
+    def _quadros(self) -> list[QQuickWidget]:
+        return [self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml,
+                self.devolucao_qml]
+
     def encerrar(self) -> None:
         """Desmonta as telas QML na ordem certa ao fechar o programa."""
-        for quadro in (self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml):
+        for quadro in self._quadros():
             quadro.setSource(QUrl())
         self.paginas.setParent(None)
         self.deleteLater()
@@ -152,7 +182,7 @@ class JanelaQml(JanelaPrincipal):
         CORES.update(CORES_ANTIGAS[tema_atual()])
         self.setStyleSheet(estilo())
         self._ponte().definir_tema(tema_atual())
-        for quadro in (self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml):
+        for quadro in self._quadros():
             quadro.setClearColor(QColor(TEMAS[tema_atual()]["fundo"]))
 
 

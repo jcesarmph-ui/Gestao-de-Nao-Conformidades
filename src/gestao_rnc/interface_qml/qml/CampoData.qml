@@ -8,6 +8,7 @@ RowLayout {
     id: data
     property var cor: ponte.cores
     property string chave
+    property string formato: "dd/mm/aaaa hh:mm"
     spacing: 6
 
     function doisDigitos(n) { return (n < 10 ? "0" : "") + n }
@@ -15,7 +16,7 @@ RowLayout {
     Campo {
         id: campo
         chave: data.chave
-        dica: "dd/mm/aaaa hh:mm"
+        dica: data.formato
         Layout.fillWidth: true
     }
     Rectangle {
@@ -46,7 +47,7 @@ RowLayout {
             }
         }
         ToolTip.visible: toque.containsMouse
-        ToolTip.text: "Abrir o calendário (ou digite no campo: dd/mm/aaaa hh:mm)"
+        ToolTip.text: "Abrir o calendário (ou digite no campo: " + data.formato + ")"
         ToolTip.delay: 500
     }
 

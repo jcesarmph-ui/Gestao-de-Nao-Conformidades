@@ -143,3 +143,32 @@ def test_ficha_qml_modo_consulta(app, repo, tmp_path):
     assert ficha.campos["cliente"] == "Cliente Alfa"
     assert ficha.pendentes == ""
     janela.close()
+
+
+def test_devolucao_qml_na_mesma_janela(app, repo, tmp_path):
+    rnc = _rnc(repo, devolucao=True)
+    janela = JanelaQml(repo, tmp_path)
+    janela.abrir_ficha(rnc)
+    assert janela.ficha.botaoDevolucao == "Abrir ficha da devolução"
+    janela.ficha.abrirDevolucao()
+    assert janela.paginas.currentWidget() is janela.devolucao_qml
+    dev = janela.devolucao
+    assert dev.numero == "RRDM 003/26" and dev.nova and dev.rncNumero == rnc.numero
+    dev.definir("quantidade", "1.000")
+    dev.definir("p0_bruto", "700")
+    dev.definir("p0_tara", "50")
+    dev.definir("p1_bruto", "300")
+    assert dev.liquidos[:2] == ["650", "300"] and dev.soma == "950 kg"
+    assert "diferente da quantidade" in dev.avisos
+    dev.definir("p1_tara", "abc")
+    assert not dev.salvar() and "tara só com números" in dev.erros
+    dev.definir("p1_tara", "")
+    dev.definir("fat_sefaz", True)
+    dev.definir("recebida", "20/11/2026")
+    assert dev.salvar()
+    assert janela.paginas.currentWidget() is janela.ficha_qml   # voltou à RNC
+    assert janela.ficha.botaoDevolucao == "Abrir ficha da devolução (RRDM 003/26)"
+    gravada = repo.obter_devolucao(rnc.id)
+    assert gravada.fat_sefaz and gravada.recebida_em == datetime.date(2026, 11, 20)
+    assert [p.liquido_kg for p in gravada.pesagens] == [650, 300]
+    janela.close()
