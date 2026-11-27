@@ -101,6 +101,7 @@ class PaginaRncsQml(QQuickWidget):
         self.rrdm: dict[int, str] = {}
         self.acoes: dict[int, str] = {}
         self.ultima_ficha: JanelaRnc | None = None
+        self.ao_abrir = None   # a janela QML abre a ficha como página (mesma janela)
         self.lista = ListaRncs(self)
         self.setResizeMode(QQuickWidget.SizeRootObjectToView)
         self.rootContext().setContextProperty("ponte", ponte)
@@ -127,6 +128,9 @@ class PaginaRncsQml(QQuickWidget):
         self.lista.definir_modo(pode_editar)
 
     def abrir(self, rnc: Rnc | None) -> None:
+        if self.ao_abrir is not None:
+            self.ao_abrir(rnc)
+            return
         ficha = JanelaRnc(self.repo, rnc, self.pode_editar, parent=self)
         self.ultima_ficha = ficha
         if ficha.exec():

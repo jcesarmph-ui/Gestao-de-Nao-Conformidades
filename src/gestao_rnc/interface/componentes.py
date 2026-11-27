@@ -1,7 +1,6 @@
 """Peças de tela usadas em mais de uma parte do programa (padrão do SistemaCalibracao)."""
 
 import datetime
-import difflib
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, QStringListModel, Qt, Signal
 from PySide6.QtGui import QColor, QTextCharFormat
@@ -28,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from gestao_rnc.interface.estilo import CORES, estilo
 from gestao_rnc.interface.tema_icones import por_icone
-from gestao_rnc.regras.padronizacao import chave
+from gestao_rnc.regras import padronizacao
 
 
 class FiltroRodaDoMouse(QObject):
@@ -189,8 +188,7 @@ class CampoComSugestoes(QLineEdit):
         self.opcoes = list(opcoes)
 
     def filtradas(self) -> list[str]:
-        procurado = chave(self.text())
-        return [opcao for opcao in self.opcoes if procurado in chave(opcao)]
+        return padronizacao.filtrar(self.text(), self.opcoes)
 
     def mostrar_sugestoes(self, _texto: str = "") -> None:
         filtradas = self.filtradas()
@@ -208,29 +206,10 @@ class CampoComSugestoes(QLineEdit):
 
     def nome_novo(self) -> bool:
         """True se o nome digitado ainda não foi usado em nenhuma RNC."""
-        texto = self.text().strip()
-        return bool(texto) and chave(texto) not in {chave(o) for o in self.opcoes}
+        return padronizacao.nome_novo(self.text(), self.opcoes)
 
     def parecidos(self) -> list[str]:
-        """Nomes já usados parecidos com o digitado ("Cliente Alfa Ltda" → "Cliente Alfa")."""
-        k = chave(self.text())
-        compacto = k.replace(" ", "").replace("-", "").replace(".", "")
-        achados = []
-        for opcao in self.opcoes:
-            ko = chave(opcao)
-            ko_compacto = ko.replace(" ", "").replace("-", "").replace(".", "")
-            if k and (k in ko or ko in k or difflib.SequenceMatcher(
-                    None, compacto, ko_compacto).ratio() >= 0.75):
-                achados.append(opcao)
-        return achados[:4]
+        return padronizacao.parecidos(self.text(), self.opcoes)
 
     def aviso(self) -> str:
-        """Aviso amarelo de nome novo (vazio se não há, ou se ainda é pedaço de um da lista)."""
-        if not self.nome_novo():
-            return ""
-        if any(chave(self.text()) in chave(opcao) for opcao in self.opcoes):
-            return ""
-        parecidos = self.parecidos()
-        parece = (f" Parece com: {', '.join(parecidos)} — se for o mesmo, escolha na lista."
-                  if parecidos else "")
-        return f"⚠ \"{self.text().strip()}\" é um nome novo (nenhuma RNC usa).{parece}"
+        return padronizacao.aviso_nome_novo(self.text(), self.opcoes)

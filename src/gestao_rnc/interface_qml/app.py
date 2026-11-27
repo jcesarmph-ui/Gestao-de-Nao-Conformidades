@@ -24,6 +24,7 @@ from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_atual
 from gestao_rnc.interface.janela import LARGURA_MENU, JanelaPrincipal
 from gestao_rnc.interface.preferencias import ler_tema
 from gestao_rnc.interface.recursos import recurso
+from gestao_rnc.interface_qml.ficha_rnc import FichaRnc
 from gestao_rnc.interface_qml.pagina_rncs import PaginaRncsQml
 from gestao_rnc.interface_qml.ponte import TEMAS, Ponte
 
@@ -46,7 +47,17 @@ def aplicar_tema_qml(nome: str) -> None:
 
 
 class JanelaQml(JanelaPrincipal):
-    """A janela de sempre, com o menu e o Painel em QML."""
+    """A janela de sempre, com o menu, o Painel, a lista e a ficha da RNC em QML."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        # Ficha da RNC: página da própria janela (fora do menu), aberta pela lista.
+        self.ficha = FichaRnc(self.repo, self)
+        self.ficha.terminou.connect(self._ficha_terminou)
+        self.ficha_qml = self._quadro_qml("FichaRnc.qml", {"ficha": self.ficha})
+        self.ficha_qml.setMinimumHeight(760)
+        self.paginas.addWidget(self.ficha_qml)
+        self.pagina_rncs.ao_abrir = self.abrir_ficha
 
     def _ponte(self) -> Ponte:
         if not hasattr(self, "ponte"):
@@ -54,10 +65,12 @@ class JanelaQml(JanelaPrincipal):
             self.ponte.pediuPagina.connect(self.abrir_pagina)
         return self.ponte
 
-    def _quadro_qml(self, arquivo: str) -> QQuickWidget:
+    def _quadro_qml(self, arquivo: str, extras: dict | None = None) -> QQuickWidget:
         quadro = QQuickWidget()
         quadro.setResizeMode(QQuickWidget.SizeRootObjectToView)
         quadro.rootContext().setContextProperty("ponte", self._ponte())
+        for nome, objeto in (extras or {}).items():
+            quadro.rootContext().setContextProperty(nome, objeto)
         quadro.setClearColor(QColor(TEMAS[tema_atual()]["fundo"]))
         quadro.setSource(QUrl.fromLocalFile(str(PASTA_QML / arquivo)))
         if quadro.status() == QQuickWidget.Error:
@@ -85,19 +98,61 @@ class JanelaQml(JanelaPrincipal):
         """O logo é do QML (troca a letra para preta no claro sozinho)."""
 
     def abrir_pagina(self, numero: int) -> None:
+        if not self._pode_sair_da_ficha():
+            self._ponte().marcar_pagina(1)
+            return
         self.paginas.setCurrentIndex(numero)
         self._ponte().marcar_pagina(numero)
+
+    # --- Ficha da RNC (página) ----------------------------------------------------------------
+
+    def abrir_ficha(self, rnc) -> None:
+        self.ficha.abrir(rnc, pode_editar=self._pode_editar)
+        self.paginas.setCurrentWidget(self.ficha_qml)
+        self._ponte().marcar_pagina(1)
+        self.ficha_qml.setFocus()
+
+    def _ficha_terminou(self, gravou: bool) -> None:
+        self.paginas.setCurrentWidget(self.pagina_rncs)
+        if gravou:
+            self.atualizar_dados()
+
+    def _pode_sair_da_ficha(self) -> bool:
+        """Saindo da ficha pelo menu com algo digitado sem salvar: pergunta antes."""
+        ficha = getattr(self, "ficha", None)
+        if (ficha is None or self.paginas.currentWidget() is not self.ficha_qml
+                or not (ficha.alterado and ficha.pode_editar)):
+            return True
+        resposta = QMessageBox.question(
+            self, "Sair sem salvar",
+            "Há mudanças nesta RNC que não foram salvas.\n\nSair mesmo assim?")
+        if resposta == QMessageBox.Yes:
+            ficha.alterado = False
+            return True
+        return False
+
+    def tem_alteracao(self) -> bool:
+        ficha = getattr(self, "ficha", None)
+        return super().tem_alteracao() or bool(ficha and ficha.alterado)
 
     def atualizar_dados(self) -> None:
         super().atualizar_dados()
         self._ponte().atualizar()
+
+    def encerrar(self) -> None:
+        """Desmonta as telas QML na ordem certa ao fechar o programa."""
+        for quadro in (self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml):
+            quadro.setSource(QUrl())
+        self.paginas.setParent(None)
+        self.deleteLater()
+        QApplication.processEvents()
 
     def trocar_tema(self) -> None:
         super().trocar_tema()
         CORES.update(CORES_ANTIGAS[tema_atual()])
         self.setStyleSheet(estilo())
         self._ponte().definir_tema(tema_atual())
-        for quadro in (self.menu_qml, self.painel_qml, self.pagina_rncs):
+        for quadro in (self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml):
             quadro.setClearColor(QColor(TEMAS[tema_atual()]["fundo"]))
 
 
@@ -121,6 +176,10 @@ def main() -> int:
     try:
         return app.exec()
     finally:
+        # As telas QML precisam sair antes da ponte e do banco (senão o programa fecha com
+        # "falha de memória", código 139).
+        janela.encerrar()
+        del janela
         repositorio.fechar()
 
 

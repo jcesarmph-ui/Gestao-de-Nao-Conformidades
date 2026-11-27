@@ -30,16 +30,18 @@ TEMAS = {
     "escuro": {
         "fundo": "#101418", "menu": "#1b2229", "cartao": "#1d2329", "texto": "#e1e2e8",
         "dica": "#9aa4ae", "linha": "#2c343c", "pilula": "#9ecaff", "pilulaTexto": "#00315b",
-        "numero": "#9ecaff", "menuTexto": "#c2c9d2", "mouse": "#262e36",
+        "numero": "#9ecaff", "menuTexto": "#c2c9d2", "mouse": "#2c353e", "campo": "#262e36",
         "principal": "#c62828", "principalMouse": "#e53935",
         "certo": "#43a047", "aviso": "#ffd54f", "erro": "#ef5350", "info": "#4f8fd6",
+        "avisoTexto": "#ffd54f",
     },
     "claro": {
         "fundo": "#f3f6fa", "menu": "#e3e9f0", "cartao": "#ffffff", "texto": "#191c20",
         "dica": "#5b6570", "linha": "#dde3ea", "pilula": "#1f5f9e", "pilulaTexto": "#ffffff",
-        "numero": "#1f5f9e", "menuTexto": "#2b3440", "mouse": "#d5dde7",
+        "numero": "#1f5f9e", "menuTexto": "#2b3440", "mouse": "#d5dde7", "campo": "#eef2f7",
         "principal": "#c62828", "principalMouse": "#e53935",
         "certo": "#2e7d32", "aviso": "#ffd54f", "erro": "#c62828", "info": "#1f5f9e",
+        "avisoTexto": "#8d6e00",
     },
 }
 PAGINAS = ["Painel", "RNCs", "Ações corretivas", "Lições aprendidas", "Indicadores", "Lixeira"]

@@ -1,0 +1,227 @@
+// Ficha da RNC (página dentro da janela). Em cima: voltar, número, Lixeira e SALVAR. Embaixo,
+// quatro cartões em duas faixas (mesma altura e largura em cada faixa): Identificação | Material
+// e Problema | Decisão. Erros em vermelho e o que falta em amarelo, entre as faixas e os botões.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Flickable {
+    id: pagina
+    property var cor: ponte.cores
+    contentHeight: coluna.implicitHeight + 20
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+    ScrollBar.vertical: ScrollBar {
+        policy: ScrollBar.AsNeeded
+        width: 10
+        background: Item {}
+        contentItem: Rectangle { implicitWidth: 6; radius: 3; color: cor.dica; opacity: 0.5 }
+    }
+
+    ColumnLayout {
+        id: coluna
+        width: pagina.width - 12
+        spacing: 16
+
+        // Faixa de cima.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 14
+            spacing: 14
+            Botao { texto: "‹  Voltar à lista"; onClicado: ficha.voltar() }
+            Text {
+                text: "RNC " + ficha.numeroRnc
+                color: cor.numero
+                font.pixelSize: 28
+                font.bold: true
+                Layout.leftMargin: 8
+                HoverHandler { id: mouseNumero }
+                ToolTip.visible: mouseNumero.hovered
+                ToolTip.text: ficha.dicas.numero
+                ToolTip.delay: 400
+            }
+            Etiqueta { visible: ficha.nova; texto: "NOVA"; corFundo: cor.info }
+            Etiqueta { visible: !ficha.podeEditar; texto: "SOMENTE CONSULTA"; corFundo: cor.aviso }
+            Item { Layout.fillWidth: true }
+            Botao {
+                visible: ficha.podeEditar && !ficha.nova
+                texto: "Mandar para a Lixeira"
+                icone: "delete"
+                onClicado: ficha.excluir()
+            }
+            BotaoPrincipal {
+                visible: ficha.podeEditar
+                texto: "SALVAR"
+                cor: pagina.cor
+                implicitWidth: 220
+                onClicado: ficha.salvar()
+            }
+        }
+
+        // Faixa 1: Identificação | Material.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 16
+            Cartao {
+                titulo: "Identificação"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+
+                Rotulo { text: "Chegada / abertura" }
+                CampoData { chave: "chegada"; Layout.fillWidth: true }
+                Rotulo { text: "Cliente parado?" }
+                Marcar { chave: "parado"; text: "Sim, o cliente está parado esperando"
+                         ajuda: ficha.dicas.parado }
+                Rotulo { text: "Nº da NF" }
+                Campo { chave: "nf"; dica: "Nota fiscal (se houver)"; Layout.fillWidth: true }
+                Rotulo { text: "Nº da OF" }
+                Campo { chave: "of"; dica: "Ordem de fabricação (se houver)"
+                        Layout.fillWidth: true }
+                Rotulo { text: "Prazo para avaliar" }
+                Text {
+                    text: ficha.prazo
+                    color: cor.texto
+                    font.pixelSize: 16
+                    font.bold: true
+                    HoverHandler { id: mousePrazo }
+                    ToolTip.visible: mousePrazo.hovered
+                    ToolTip.text: ficha.dicas.prazo
+                    ToolTip.delay: 400
+                }
+                Rotulo { text: "Lançado por" }
+                Text { text: ficha.lancado; color: cor.dica; font.pixelSize: 15
+                       font.italic: true }
+            }
+            Cartao {
+                titulo: "Material"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+
+                Rotulo { text: "Cliente / fornecedor"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                         Layout.topMargin: 11 }
+                CampoSugestoes {
+                    chave: "cliente"
+                    dica: "Comece a digitar: aparecem os nomes já usados"
+                    aviso: ficha.avisoCliente
+                    Layout.fillWidth: true
+                }
+                Rotulo { text: "Tipo de operação" }
+                Lista { chave: "operacao"; ajuda: ficha.dicas.operacao; Layout.fillWidth: true }
+                Rotulo { text: "Produto / código" }
+                Campo { chave: "produto"; dica: "Ex.: SB-001, CH-001"; Layout.fillWidth: true }
+                Rotulo { text: "Lote MG" }
+                Campo { chave: "lote"; dica: "Ex.: MG-20123"; ajuda: ficha.dicas.lote
+                        Layout.fillWidth: true }
+                Rotulo { text: "Quantidade (kg)" }
+                Campo { chave: "quantidade"; dica: "Ex.: 1.500"; Layout.fillWidth: true }
+            }
+        }
+
+        // Faixa 2: Problema | Decisão.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 16
+            Cartao {
+                titulo: "Problema"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+
+                Rotulo { text: "Detectado por" }
+                Lista { chave: "detectado"; ajuda: ficha.dicas.detectado; Layout.fillWidth: true }
+                Rotulo { text: "Origem" }
+                Lista { chave: "origem"; ajuda: ficha.dicas.origem; Layout.fillWidth: true }
+                Rotulo { text: "Defeito" }
+                Lista { chave: "defeito"; Layout.fillWidth: true }
+                Rotulo { text: "Descrição"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                         Layout.topMargin: 11 }
+                Campo { chave: "descricao"; multilinha: true
+                        dica: "O que foi visto, em poucas palavras"; Layout.fillWidth: true }
+                Item { width: 1; height: 1; visible: ficha.licoes !== "" }
+                Botao {
+                    visible: ficha.licoes !== ""
+                    texto: ficha.licoes
+                    onClicado: ficha.verLicoes()
+                }
+            }
+            Cartao {
+                titulo: "Decisão"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+
+                Rotulo { text: "Disposição" }
+                Lista { chave: "disposicao"; ajuda: ficha.dicas.disposicao
+                        Layout.fillWidth: true }
+                Rotulo { text: "Quantidade aprovada (kg)" }
+                Campo { chave: "aprovada"; dica: "kg"; Layout.fillWidth: true }
+                Rotulo { text: "Quantidade reprovada (kg)" }
+                Campo { chave: "reprovada"; dica: "kg"; Layout.fillWidth: true }
+                Rotulo { text: "Teve devolução?"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                         Layout.topMargin: 9 }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    RowLayout {
+                        spacing: 12
+                        Marcar { chave: "devolucao"; text: "Sim" }
+                        Botao {
+                            visible: ficha.botaoDevolucao !== ""
+                            texto: ficha.botaoDevolucao
+                            onClicado: ficha.abrirDevolucao()
+                            ToolTip.visible: false
+                        }
+                    }
+                    Text { visible: ficha.avisoDevolucao !== ""; text: ficha.avisoDevolucao
+                           color: cor.avisoTexto; font.pixelSize: 14; wrapMode: Text.Wrap
+                           Layout.fillWidth: true }
+                }
+                Rotulo { text: "Ação corretiva"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                         Layout.topMargin: 9 }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Botao {
+                        visible: ficha.botaoAcao !== ""
+                        texto: ficha.botaoAcao
+                        onClicado: ficha.abrirAcao()
+                    }
+                    Text { visible: ficha.avisoAcao !== ""; text: ficha.avisoAcao
+                           color: cor.avisoTexto; font.pixelSize: 14; wrapMode: Text.Wrap
+                           Layout.fillWidth: true }
+                }
+                Rotulo { text: "PDF digitalizado" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Text { text: ficha.pdf; color: cor.dica; font.pixelSize: 15
+                           font.italic: true; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                    Botao { visible: ficha.podeEditar; texto: "Anexar PDF"; icone: "add"
+                            onClicado: ficha.escolherPdf() }
+                    Botao { visible: ficha.temPdf; texto: "Abrir PDF"; onClicado: ficha.abrirPdf() }
+                }
+            }
+        }
+
+        // Erros (vermelho) e o que falta (amarelo): só ocupam lugar quando têm texto.
+        Text {
+            visible: ficha.erros !== ""
+            text: ficha.erros
+            color: cor.erro
+            font.pixelSize: 16
+            font.bold: true
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+        Text {
+            visible: ficha.pendentes !== ""
+            text: ficha.pendentes
+            color: cor.avisoTexto
+            font.pixelSize: 15
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+    }
+}

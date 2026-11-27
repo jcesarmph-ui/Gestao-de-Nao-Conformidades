@@ -3,7 +3,7 @@
 import datetime
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from gestao_rnc.dados.repositorio import Repositorio
 from gestao_rnc.interface_qml.app import JanelaQml
@@ -83,4 +83,63 @@ def test_lista_de_rncs_em_qml(app, repo, tmp_path, monkeypatch):
     assert abertas == [None]
     pagina.definir_modo(False)
     assert not pagina.lista.podeEditar
+    janela.close()
+
+
+def test_ficha_qml_nova_rnc(app, repo, tmp_path, monkeypatch):
+    _rnc(repo)                                                  # "Cliente Alfa" já usado
+    janela = JanelaQml(repo, tmp_path)
+    janela.pagina_rncs.lista.abrir(0)                           # NOVA RNC
+    ficha = janela.ficha
+    assert janela.paginas.currentWidget() is janela.ficha_qml   # mesma janela
+    assert ficha.nova and ficha.numeroRnc == "002/26"
+    assert not ficha.salvar()
+    assert "cliente" in ficha.erros
+    ficha.definir("cliente", "cliente alfa ltda")
+    assert "nome novo" in ficha.avisoCliente and "Cliente Alfa" in ficha.avisoCliente
+    assert ficha.sugestoes("alf") == ["Cliente Alfa"]
+    ficha.definir("cliente", "Cliente Alfa")
+    ficha.definir("quantidade", "1.500,5")
+    ficha.definir("defeito", "SUP-01")
+    ficha.definir("parado", True)
+    assert "origem" in ficha.pendentes and "defeito" not in ficha.pendentes
+    assert ficha.prazo.startswith("até")
+    assert ficha.salvar()
+    assert janela.paginas.currentWidget() is janela.pagina_rncs  # voltou à lista
+    salva = repo.listar_rncs()[0]
+    assert salva.quantidade_kg == 1500.5 and salva.cliente_parado and salva.defeito == "SUP-01"
+    assert janela.pagina_rncs.lista.contagem == "2 RNCs"
+    janela.close()
+
+
+def test_ficha_qml_avisos_e_sair_sem_salvar(app, repo, tmp_path, monkeypatch):
+    rnc = _rnc(repo)
+    janela = JanelaQml(repo, tmp_path)
+    janela.abrir_ficha(rnc)
+    ficha = janela.ficha
+    assert ficha.campos["cliente"] == "Cliente Alfa" and not ficha.nova
+    ficha.definir("quantidade", "abc")
+    assert not ficha.salvar() and "só números" in ficha.erros
+    respostas = []
+    monkeypatch.setattr("gestao_rnc.interface_qml.ficha_rnc.QMessageBox.question",
+                        lambda *a: respostas.append(a) or QMessageBox.No)
+    ficha.voltar()                                              # pergunta e fica
+    assert respostas and janela.paginas.currentWidget() is janela.ficha_qml
+    monkeypatch.setattr("gestao_rnc.interface_qml.app.QMessageBox.question",
+                        lambda *a: QMessageBox.Yes)
+    janela.ponte.abrirPagina(0)                                 # menu: pergunta e sai
+    assert janela.paginas.currentIndex() == 0
+    janela.close()
+
+
+def test_ficha_qml_modo_consulta(app, repo, tmp_path):
+    rnc = _rnc(repo)
+    janela = JanelaQml(repo, tmp_path)
+    janela._pode_editar = False
+    janela.abrir_ficha(rnc)
+    ficha = janela.ficha
+    assert not ficha.podeEditar and "SOMENTE CONSULTA" in ficha.titulo
+    ficha.definir("cliente", "Outro")                           # travado: não muda
+    assert ficha.campos["cliente"] == "Cliente Alfa"
+    assert ficha.pendentes == ""
     janela.close()
