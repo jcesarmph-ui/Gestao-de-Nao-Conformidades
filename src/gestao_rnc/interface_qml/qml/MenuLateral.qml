@@ -4,9 +4,8 @@ import QtQuick.Layouts
 
 Rectangle {
     id: menu
-    property var cor
-    property int atual: 0
-    signal escolheu(int numero)
+    property var cor: ponte.cores
+    property int atual: ponte.paginaAtual
     color: cor.menu
 
     ColumnLayout {
@@ -51,7 +50,7 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: menu.escolheu(index)
+                    onClicked: ponte.abrirPagina(index)
                 }
             }
         }

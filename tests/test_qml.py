@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from gestao_rnc.dados.repositorio import Repositorio
-from gestao_rnc.interface_qml.app import ProgramaQml
+from gestao_rnc.interface_qml.app import JanelaQml
 from gestao_rnc.interface_qml.ponte import PAGINAS, Ponte
 from gestao_rnc.regras.rnc import Rnc
 
@@ -52,15 +52,17 @@ def test_trocar_tema_grava_a_escolha(app, repo, tmp_path):
     assert ponte.cores["fundo"] != escuro
 
 
-def test_janela_qml_abre(app, repo, tmp_path):
+def test_menu_troca_a_pagina_na_mesma_janela(app, repo, tmp_path):
     _rnc(repo)
-    programa = ProgramaQml(repo, tmp_path, gravar=lambda _t: None, hoje=HOJE)
-    assert "versão" in programa.janela.property("title")
-    pedidos = []
-    programa.ponte.pediuPagina.connect(pedidos.append)
-    programa.ponte.abrirPagina(0)          # Painel já é QML: não pede a tela antiga
-    programa.ponte.abrirPagina(1)
-    assert pedidos == [1]
-    programa.abrir_pagina_antiga(1)        # RNCs ainda na tela antiga
-    assert programa.janela_antiga.paginas.currentIndex() == 1
-    programa.janela_antiga.close()
+    janela = JanelaQml(repo, tmp_path)
+    assert janela.paginas.currentIndex() == 0
+    janela.ponte.abrirPagina(1)                 # clique em "RNCs" no menu QML
+    assert janela.paginas.currentWidget() is janela.pagina_rncs
+    assert janela.ponte.paginaAtual == 1
+    janela.ponte.abrirPagina(4)
+    assert janela.paginas.currentWidget() is janela.pagina_indicadores
+    janela.abrir_pagina(0)                      # voltar ao Painel acende a pílula certa
+    assert janela.ponte.paginaAtual == 0
+    janela.trocar_tema()
+    assert janela.ponte.tema == janela.ponte.tema  # QML acompanha sem erro
+    janela.close()

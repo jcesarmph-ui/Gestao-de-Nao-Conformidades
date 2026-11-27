@@ -5,7 +5,7 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: painel
-    property var cor
+    property var cor: ponte.cores
     spacing: 20
 
     // Faixa 1: cartões do mesmo tamanho.

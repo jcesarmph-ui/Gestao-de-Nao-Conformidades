@@ -64,8 +64,8 @@ def logo_com_letra_preta(origem: Path) -> Path:
 class Ponte(QObject):
     mudou = Signal()          # dados do painel mudaram
     temaMudou = Signal()      # noqa: N815 — nomes em camelCase, como o QML espera
-    pediuPagina = Signal(int)  # noqa: N815 — página ainda na tela antiga
-    pediuNovaRnc = Signal()   # noqa: N815
+    pediuPagina = Signal(int)  # noqa: N815 — clique no menu: a janela troca a página
+    paginaMudou = Signal()    # noqa: N815
 
     def __init__(self, repo: Repositorio, pasta_dados: Path, tema: str = "escuro",
                  hoje: datetime.date | None = None, ao_trocar_tema=None) -> None:
@@ -79,6 +79,7 @@ class Ponte(QObject):
         self._ultimas: list[dict] = []
         self._pareto: list[dict] = []
         self._logo_claro: Path | None = None
+        self._pagina = 0
         self.atualizar()
 
     # --- Valores que o QML lê ---------------------------------------------------------------
@@ -140,14 +141,26 @@ class Ponte(QObject):
             self.ao_trocar_tema(self._tema)
         self.temaMudou.emit()
 
+    @Property(int, notify=paginaMudou)
+    def paginaAtual(self) -> int:  # noqa: N802
+        return self._pagina
+
     @Slot(int)
     def abrirPagina(self, numero: int) -> None:  # noqa: N802
-        if numero != 0:
-            self.pediuPagina.emit(numero)
+        """Clique no menu: marca a página (pílula azul) e pede à janela para mostrá-la."""
+        self.marcar_pagina(numero)
+        self.pediuPagina.emit(numero)
 
-    @Slot()
-    def novaRnc(self) -> None:  # noqa: N802
-        self.pediuNovaRnc.emit()
+    def marcar_pagina(self, numero: int) -> None:
+        if numero != self._pagina:
+            self._pagina = numero
+            self.paginaMudou.emit()
+
+    def definir_tema(self, tema: str) -> None:
+        """A janela trocou o tema: o QML acompanha (sem gravar de novo)."""
+        if tema in TEMAS and tema != self._tema:
+            self._tema = tema
+            self.temaMudou.emit()
 
     @Slot()
     def atualizar(self) -> None:

@@ -1,8 +1,9 @@
 """Abre o programa com a interface nova em QML (fase 0.7, em construção).
 
-Troca feita aos poucos: o Painel já é QML; as outras páginas e as fichas ainda abrem as telas
-antigas (PySide6 Widgets), que funcionam juntas no mesmo programa. Quando tudo estiver em QML,
-este passa a ser o `app.py` principal.
+Tudo numa janela só (pedido do usuário em 2026-11-27: "quero que mude a tela na mesma
+janela"). A janela é a de sempre (`interface/janela.py`: páginas, trava de edição, avisos); o
+menu e o Painel são QML encaixados nela com `QQuickWidget`. Cada página refeita em QML entra no
+mesmo lugar, até não sobrar tela antiga.
 
 Rodar: `.venv/Scripts/python -m gestao_rnc.interface_qml.app`
 """
@@ -14,85 +15,105 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QUrl
-from PySide6.QtGui import QIcon
-from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtGui import QColor, QIcon
+from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 
-from gestao_rnc.dados.repositorio import Repositorio
 from gestao_rnc.interface.app import abrir_banco, pasta_dados_padrao
-from gestao_rnc.interface.estilo import aplicar_tema, estilo
-from gestao_rnc.interface.preferencias import gravar_tema, ler_tema
+from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_atual
+from gestao_rnc.interface.janela import LARGURA_MENU, JanelaPrincipal
+from gestao_rnc.interface.preferencias import ler_tema
 from gestao_rnc.interface.recursos import recurso
-from gestao_rnc.interface_qml.ponte import Ponte
+from gestao_rnc.interface_qml.ponte import TEMAS, Ponte
 
 PASTA_QML = Path(__file__).parent / "qml"
 
+# As telas antigas, enquanto existirem, ganham as cores do QML para não destoar.
+CORES_ANTIGAS = {
+    "escuro": {"fundo": "#101418", "caixa": "#1d2329", "campo": "#262e36",
+               "campo_borda": "#3a444e", "borda": "#4a5560", "selecao": "#2c3a48",
+               "mouse": "#262e36", "mouse_tabela": "#262e36", "mouse_painel": "#262e36",
+               "neutra_fundo": "#262e36", "lateral": "#1b2229"},
+    "claro": {"fundo": "#f3f6fa", "caixa": "#ffffff", "campo": "#ffffff",
+              "campo_borda": "#c3ccd6", "borda": "#9aa7b5", "lateral": "#e3e9f0"},
+}
 
-class ProgramaQml:
-    """A janela QML, a ponte com os dados e as telas antigas que ainda são usadas."""
 
-    def __init__(self, repo: Repositorio, pasta_dados: Path, tema: str = "escuro",
-                 identidade: tuple[str, str] | None = None, gravar=gravar_tema,
-                 hoje=None) -> None:
-        self.repo = repo
-        self.pasta_dados = pasta_dados
-        self.identidade = identidade
-        self.janela_antiga = None
-        QQuickStyle.setStyle("Basic")   # estilo simples, que aceita as nossas cores
-        self.ponte = Ponte(repo, pasta_dados, tema, hoje=hoje, ao_trocar_tema=gravar)
-        self.ponte.pediuPagina.connect(self.abrir_pagina_antiga)
-        self.ponte.pediuNovaRnc.connect(self.nova_rnc)
-        self.motor = QQmlApplicationEngine()
-        self.motor.rootContext().setContextProperty("ponte", self.ponte)
-        self.motor.load(QUrl.fromLocalFile(str(PASTA_QML / "Main.qml")))
-        if not self.motor.rootObjects():
-            raise RuntimeError("A tela QML não abriu (erro no arquivo .qml).")
-        self.janela = self.motor.rootObjects()[0]
+def aplicar_tema_qml(nome: str) -> None:
+    aplicar_tema(nome)
+    CORES.update(CORES_ANTIGAS[tema_atual()])
 
-    def _tema_das_telas_antigas(self) -> None:
-        aplicar_tema(self.ponte.tema)
 
-    def abrir_pagina_antiga(self, numero: int) -> None:
-        """Página ainda não refeita em QML: abre a janela antiga nela."""
-        from gestao_rnc.interface.janela import JanelaPrincipal
+class JanelaQml(JanelaPrincipal):
+    """A janela de sempre, com o menu e o Painel em QML."""
 
-        self._tema_das_telas_antigas()
-        if self.janela_antiga is None:
-            self.janela_antiga = JanelaPrincipal(self.repo, self.pasta_dados, self.identidade)
-            self.janela_antiga.destroyed.connect(lambda: setattr(self, "janela_antiga", None))
-        else:
-            self.janela_antiga.setStyleSheet(estilo())
-        self.janela_antiga.abrir_pagina(numero)
-        self.janela_antiga.showMaximized()
-        self.janela_antiga.raise_()
+    def _ponte(self) -> Ponte:
+        if not hasattr(self, "ponte"):
+            self.ponte = Ponte(self.repo, self.pasta_dados, tema_atual())
+            self.ponte.pediuPagina.connect(self.abrir_pagina)
+        return self.ponte
 
-    def nova_rnc(self) -> None:
-        from gestao_rnc.interface.janela_rnc import JanelaRnc
+    def _quadro_qml(self, arquivo: str) -> QQuickWidget:
+        quadro = QQuickWidget()
+        quadro.setResizeMode(QQuickWidget.SizeRootObjectToView)
+        quadro.rootContext().setContextProperty("ponte", self._ponte())
+        quadro.setClearColor(QColor(TEMAS[tema_atual()]["fundo"]))
+        quadro.setSource(QUrl.fromLocalFile(str(PASTA_QML / arquivo)))
+        if quadro.status() == QQuickWidget.Error:
+            raise RuntimeError(f"Erro no {arquivo}: {quadro.errors()}")
+        return quadro
 
-        self._tema_das_telas_antigas()
-        ficha = JanelaRnc(self.repo, None)
-        ficha.setStyleSheet(estilo())
-        if ficha.exec():
-            self.ponte.atualizar()
+    def _menu_lateral(self) -> QWidget:
+        self.itens_menu = []
+        self.logo = QLabel()   # o logo agora é desenhado no QML
+        self.menu_qml = self._quadro_qml("MenuLateral.qml")
+        self.menu_qml.setFixedWidth(LARGURA_MENU)
+        return self.menu_qml
+
+    def _pagina_painel(self) -> QWidget:
+        self.valores_painel = {nome: QLabel() for nome in
+                               ("RNCs abertas", "Eficácia a verificar", "Reincidência sem ação")}
+        self.painel_qml = self._quadro_qml("PaginaPainel.qml")
+        self.painel_qml.setMinimumHeight(760)
+        return self.painel_qml
+
+    def _pintar_logo(self) -> None:
+        """O logo é do QML (troca a letra para preta no claro sozinho)."""
+
+    def abrir_pagina(self, numero: int) -> None:
+        self.paginas.setCurrentIndex(numero)
+        self._ponte().marcar_pagina(numero)
+
+    def atualizar_dados(self) -> None:
+        super().atualizar_dados()
+        self._ponte().atualizar()
+
+    def trocar_tema(self) -> None:
+        super().trocar_tema()
+        CORES.update(CORES_ANTIGAS[tema_atual()])
+        self.setStyleSheet(estilo())
+        self._ponte().definir_tema(tema_atual())
+        for quadro in (self.menu_qml, self.painel_qml):
+            quadro.setClearColor(QColor(TEMAS[tema_atual()]["fundo"]))
 
 
 def main() -> int:
     if sys.platform == "win32":
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MG.GestaoRNC")
     app = QApplication(sys.argv)
+    aplicar_tema_qml(ler_tema())
     pasta = pasta_dados_padrao()
     try:
-        repositorio, _oficial = abrir_banco(pasta)
+        repositorio, oficial = abrir_banco(pasta)
     except Exception as erro:  # noqa: BLE001 — qualquer falha ao abrir vira mensagem na tela
         QMessageBox.critical(None, "Erro ao abrir o banco de dados", str(erro))
         return 1
     icone = recurso("icone_mg.png", pasta)
     if icone.is_file():
         app.setWindowIcon(QIcon(str(icone)))
-    programa = ProgramaQml(repositorio, pasta, ler_tema(),
-                           identidade=(getpass.getuser(), platform.node()))
-    programa.janela.showMaximized()
+    janela = JanelaQml(repositorio, pasta, identidade=(getpass.getuser(), platform.node()),
+                       copia_de=oficial)
+    janela.showMaximized()
     try:
         return app.exec()
     finally:
