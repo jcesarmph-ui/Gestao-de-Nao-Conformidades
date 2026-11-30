@@ -150,7 +150,9 @@ def test_devolucao_qml_na_mesma_janela(app, repo, tmp_path):
     janela = JanelaQml(repo, tmp_path)
     janela.abrir_ficha(rnc)
     assert janela.ficha.botaoDevolucao == "Abrir ficha da devolução"
+    versao = repo.listar_rncs()[0].versao
     janela.ficha.abrirDevolucao()
+    assert repo.listar_rncs()[0].versao == versao   # sem mudança na RNC: não grava à toa
     assert janela.paginas.currentWidget() is janela.devolucao_qml
     dev = janela.devolucao
     assert dev.numero == "RRDM 003/26" and dev.nova and dev.rncNumero == rnc.numero
