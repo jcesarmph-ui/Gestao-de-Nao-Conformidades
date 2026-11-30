@@ -11,12 +11,7 @@ Flickable {
     contentHeight: coluna.implicitHeight + 20
     clip: true
     boundsBehavior: Flickable.StopAtBounds
-    ScrollBar.vertical: ScrollBar {
-        policy: ScrollBar.AsNeeded
-        width: 10
-        background: Item {}
-        contentItem: Rectangle { implicitWidth: 6; radius: 3; color: cor.dica; opacity: 0.5 }
-    }
+    ScrollBar.vertical: BarraRolagem {}
 
     ColumnLayout {
         id: coluna

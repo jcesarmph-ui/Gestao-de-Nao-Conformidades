@@ -111,16 +111,7 @@ ColumnLayout {
                 clip: true
                 model: lista.linhas
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {   // fina e arredondada, na cor do tema
-                    policy: ScrollBar.AsNeeded
-                    width: 10
-                    background: Item {}
-                    contentItem: Rectangle {
-                        implicitWidth: 6; radius: 3
-                        color: cor.dica
-                        opacity: parent.pressed ? 0.9 : (parent.hovered ? 0.7 : 0.45)
-                    }
-                }
+                ScrollBar.vertical: BarraRolagem {}
 
                 delegate: Rectangle {
                     id: linha
