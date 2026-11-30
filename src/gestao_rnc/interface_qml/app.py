@@ -29,6 +29,7 @@ from gestao_rnc.interface_qml.ficha_devolucao import FichaDevolucao
 from gestao_rnc.interface_qml.ficha_licao import FichaLicao
 from gestao_rnc.interface_qml.ficha_rnc import FichaRnc
 from gestao_rnc.interface_qml.pagina_indicadores import PaginaIndicadoresQml
+from gestao_rnc.interface_qml.pagina_lixeira import PaginaLixeiraQml
 from gestao_rnc.interface_qml.pagina_rncs import (
     PaginaAcoesQml,
     PaginaLicoesQml,
@@ -121,6 +122,9 @@ class JanelaQml(JanelaPrincipal):
 
     def _criar_pagina_indicadores(self) -> QWidget:
         return PaginaIndicadoresQml(self.repo, self._ponte())
+
+    def _criar_pagina_lixeira(self) -> QWidget:
+        return PaginaLixeiraQml(self.repo, self._ponte())
 
     def _menu_lateral(self) -> QWidget:
         self.itens_menu = []
@@ -232,7 +236,8 @@ class JanelaQml(JanelaPrincipal):
     def _quadros(self) -> list[QQuickWidget]:
         return [self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml,
                 self.devolucao_qml, self.acao_qml, self.licao_qml, self.pagina_acoes,
-                self.pagina_licoes, self.pagina_indicadores]
+                self.pagina_licoes, self.pagina_indicadores,
+                self.pagina_lixeira]
 
     def encerrar(self) -> None:
         """Desmonta as telas QML na ordem certa ao fechar o programa."""

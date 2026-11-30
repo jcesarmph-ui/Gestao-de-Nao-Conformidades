@@ -266,3 +266,24 @@ def test_indicadores_em_qml(app, repo, tmp_path):
     assert ind.contagem == "2 de 3 RNCs"
     pagina.exportar(tmp_path / "bi")
     assert (tmp_path / "bi" / "rncs.csv").is_file() and not ind.exportadoErro
+
+
+def test_lixeira_em_qml(app, repo, tmp_path):
+    from gestao_rnc.interface_qml.pagina_lixeira import PaginaLixeiraQml
+
+    a = _rnc(repo)
+    b = _rnc(repo, "DIM-01")
+    repo.excluir_rnc(a.id, "qualidade1")
+    repo.excluir_rnc(b.id, "qualidade1")
+    janela = JanelaQml(repo, tmp_path)
+    pagina = janela.pagina_lixeira
+    assert isinstance(pagina, PaginaLixeiraQml)
+    lix = pagina.lixeira
+    assert len(lix.linhas) == 2 and lix.linhas[0]["quem"] == "qualidade1"
+    numero = lix.linhas[0]["numero"]
+    lix.restaurar(0)
+    assert [r.numero for r in repo.listar_rncs()] == [numero]
+    pagina.apagar(lix.linhas[0], confirmar=False)
+    assert lix.linhas == [] and repo.listar_rncs(lixeira=True) == []
+    pagina.definir_modo(False)
+    assert not lix.podeEditar
