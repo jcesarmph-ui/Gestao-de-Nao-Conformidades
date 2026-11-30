@@ -321,12 +321,22 @@ class FichaRnc(QObject):
             return
         os.startfile(str(caminho))  # noqa: S606 — abre no leitor de PDF do Windows
 
+    def _gravar_se_preciso(self) -> bool:
+        """Antes de abrir a devolução/ação: grava só se a RNC é nova ou tem mudança.
+
+        Gravar sem mudança aumentava a versão da ficha à toa (e mostrava "Salvo").
+        """
+        if not self.pode_editar or (self.rnc is not None and self.rnc.id is not None
+                                    and not self.alterado):
+            return True
+        return self._gravar()
+
     @Slot()
     def abrirDevolucao(self) -> None:  # noqa: N802
         """Abre (ou cria) a ficha da devolução. RNC nova é gravada antes, para ter o vínculo."""
         from gestao_rnc.interface.janela_devolucao import JanelaDevolucao
 
-        if self.pode_editar and not self._gravar():
+        if not self._gravar_se_preciso():
             return
         if self.ao_abrir_devolucao is not None:
             self.ao_abrir_devolucao(self.rnc, self.pode_editar)
@@ -340,7 +350,7 @@ class FichaRnc(QObject):
     def abrirAcao(self) -> None:  # noqa: N802
         from gestao_rnc.interface.janela_acao import JanelaAcao
 
-        if self.pode_editar and not self._gravar():
+        if not self._gravar_se_preciso():
             return
         ligadas = self._acoes_ligadas()
         acao = self.repo.obter_acao(ligadas[0][0]) if ligadas else None
