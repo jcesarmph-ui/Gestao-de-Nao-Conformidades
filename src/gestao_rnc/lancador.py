@@ -2,7 +2,8 @@
 
 Abrir o programa direto da rede levava 10–15 s (o Windows puxava tudo pela rede a cada vez). O
 lançador copia o programa para o próprio PC uma vez por versão e abre a cópia (~1–2 s); o banco
-continua só na rede (pasta `dados`), então todos veem os mesmos dados e o aviso de duas pessoas na mesma ficha funciona igual.
+continua só na rede (pasta `dados`), então todos veem os mesmos dados e o aviso de duas pessoas
+na mesma ficha funciona igual.
 
 Pasta da rede:
     Gestão de Não Conformidades.exe   ← o lançador (o que as pessoas abrem)
