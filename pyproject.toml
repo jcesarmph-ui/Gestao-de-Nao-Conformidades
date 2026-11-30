@@ -24,7 +24,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-gestao_rnc = ["interface/icones/*"]
+gestao_rnc = ["interface/icones/*", "interface_qml/qml/*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "gestao_rnc.__version__"}
