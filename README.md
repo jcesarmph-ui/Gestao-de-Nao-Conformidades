@@ -82,7 +82,7 @@ flowchart LR
 - [ ] **0.5** — Análise 8D com espinha de peixe e 5 Porquês
 - [ ] **0.6** — Eficácia e lições aprendidas
 - [ ] **0.7** — Exportação e painel Power BI
-- [ ] **0.8** — Glossário, PDF e demonstração
+- [ ] **0.8** — Glossário e ajuda integrada
 - [ ] **1.0.0** — Em uso na empresa
 
 <details>
