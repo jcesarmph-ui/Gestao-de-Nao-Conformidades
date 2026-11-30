@@ -109,7 +109,7 @@ def test_lista_painel_e_lixeira(app, repo, tmp_path):
     for dias in (20, 10, 0):
         _rnc(repo, dias=dias)
     janela = JanelaPrincipal(repo, tmp_path)
-    assert janela.valores_painel["Reincidência sem ação"].text() == "3"
+    assert janela.valores_painel["Reincidência sem ação"].text() == "1"  # 1 problema
     rnc = repo.listar_rncs()[0]
     acao = repo.salvar_acao(AcaoCorretiva(
         rnc_ids=[rnc.id], titulo="Oxidação", contencao="x", causa_ocorrencia="y",
