@@ -19,7 +19,14 @@ from pathlib import Path
 from PySide6.QtCore import QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QLabel,
+    QMessageBox,
+    QVBoxLayout,
+    QWidget,
+)
 
 from gestao_rnc.dados.repositorio import ErroDeValidacao
 from gestao_rnc.interface.app import abrir_banco, pasta_dados_padrao
@@ -43,20 +50,19 @@ from gestao_rnc.interface_qml.ponte import TEMAS, Ponte
 PASTA_QML = Path(__file__).parent / "qml"
 ATUALIZAR_LISTAS_MS = 30_000   # listas relidas sozinhas (o que outras pessoas salvaram)
 
-# As telas antigas, enquanto existirem, ganham as cores do QML para não destoar.
-CORES_ANTIGAS = {
-    "escuro": {"fundo": "#101418", "caixa": "#1d2329", "campo": "#262e36",
-               "campo_borda": "#3a444e", "borda": "#4a5560", "selecao": "#2c3a48",
-               "mouse": "#262e36", "mouse_tabela": "#262e36", "mouse_painel": "#262e36",
-               "neutra_fundo": "#262e36", "lateral": "#1b2229"},
-    "claro": {"fundo": "#f3f6fa", "caixa": "#ffffff", "campo": "#ffffff",
-              "campo_borda": "#c3ccd6", "borda": "#9aa7b5", "lateral": "#e3e9f0"},
-}
+# As telas antigas que ainda aparecem (cabeçalho, perguntas) ganham as cores do QML.
+def cores_antigas(nome: str) -> dict:
+    c = TEMAS[nome]
+    return {"fundo": c["palco"], "caixa": c["cartao"], "campo": c["campo"],
+            "campo_borda": c["linha"], "borda": c["palcoBorda"], "selecao": c["mouse"],
+            "mouse": c["mouse"], "mouse_tabela": c["mouse"], "mouse_painel": c["mouse"],
+            "neutra_fundo": c["campo"], "lateral": c["menuBase"], "texto": c["texto"],
+            "titulo": c["texto"], "dica": c["dica"]}
 
 
 def aplicar_tema_qml(nome: str) -> None:
     aplicar_tema(nome)
-    CORES.update(CORES_ANTIGAS[tema_atual()])
+    CORES.update(cores_antigas(tema_atual()))
 
 
 class JanelaQml(JanelaPrincipal):
@@ -64,6 +70,7 @@ class JanelaQml(JanelaPrincipal):
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
+        self.setStyleSheet(self._estilo_qml())
         # Ficha da RNC: página da própria janela (fora do menu), aberta pela lista.
         self.ficha = FichaRnc(self.repo, self)
         self.ficha.terminou.connect(self._ficha_terminou)
@@ -148,6 +155,26 @@ class JanelaQml(JanelaPrincipal):
 
     def _criar_pagina_indicadores(self) -> QWidget:
         return PaginaIndicadoresQml(self.repo, self._ponte())
+
+    def _envolver_paginas(self, paginas: QWidget) -> QWidget:
+        """O PALCO: painel grande com cor própria em volta das páginas, sobre o fundo em degradê
+        (pedido de 2026-11-30: os dados não podem parecer jogados em cantos da tela)."""
+        self.palco = QFrame(objectName="palco")
+        dentro = QVBoxLayout(self.palco)
+        dentro.setContentsMargins(22, 8, 22, 22)
+        dentro.addWidget(paginas)
+        return self.palco
+
+    def _estilo_qml(self) -> str:
+        """Degradê do fundo e o palco, por cima do estilo das telas antigas."""
+        c = TEMAS[tema_atual()]
+        degrade = ("qlineargradient(x1:0, y1:0, x2:1, y2:1, "
+                   f"stop:0 {c['fundoTopo']}, stop:1 {c['fundoBase']})")
+        return (estilo()
+                + f"#central, #rolagem_central {{ background: {degrade}; }}"
+                + f"#palco {{ background: {c['palco']}; border: 1px solid {c['palcoBorda']};"
+                + " border-radius: 26px; }"
+                + f"#titulo {{ color: {c['texto']}; }} #subtitulo {{ color: {c['dica']}; }}")
 
     def _criar_pagina_lixeira(self) -> QWidget:
         return PaginaLixeiraQml(self.repo, self._ponte())
@@ -275,8 +302,8 @@ class JanelaQml(JanelaPrincipal):
 
     def trocar_tema(self) -> None:
         super().trocar_tema()
-        CORES.update(CORES_ANTIGAS[tema_atual()])
-        self.setStyleSheet(estilo())
+        CORES.update(cores_antigas(tema_atual()))
+        self.setStyleSheet(self._estilo_qml())
         self._ponte().definir_tema(tema_atual())
         for quadro in self._quadros():
             quadro.setClearColor(QColor(TEMAS[tema_atual()]["fundo"]))

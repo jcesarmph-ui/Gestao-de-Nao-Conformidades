@@ -6,7 +6,10 @@ Rectangle {
     id: menu
     property var cor: ponte.cores
     property int atual: ponte.paginaAtual
-    color: cor.menu
+    gradient: Gradient {
+        GradientStop { position: 0; color: cor.menuTopo }
+        GradientStop { position: 1; color: cor.menuBase }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -23,7 +26,7 @@ Rectangle {
             Layout.leftMargin: 6
         }
         Text {
-            text: "GESTÃO RNC"; color: cor.texto; font.pixelSize: 18; font.bold: true
+            text: "GESTÃO RNC"; color: cor.menuTexto; font.pixelSize: 18; font.bold: true
             Layout.leftMargin: 8; Layout.topMargin: 6; Layout.bottomMargin: 14
         }
 
@@ -56,7 +59,7 @@ Rectangle {
         }
 
         Item { Layout.fillHeight: true }
-        Text { text: "versão " + ponte.versao; color: cor.dica; font.pixelSize: 13
+        Text { text: "versão " + ponte.versao; color: cor.menuTexto; opacity: 0.7; font.pixelSize: 13
                font.italic: true; Layout.leftMargin: 8 }
     }
 }

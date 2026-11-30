@@ -119,7 +119,7 @@ class JanelaPrincipal(QMainWindow):
         self.aviso_copia.clicado.connect(self.mudar_pasta_oficial)
         self.aviso_copia.hide()
         tela.addWidget(self.aviso_copia)
-        tela.addWidget(self.paginas, 1)
+        tela.addWidget(self._envolver_paginas(self.paginas), 1)
         corpo = QWidget(objectName="central")
         corpo.setLayout(tela)
         rolagem = QScrollArea(objectName="rolagem_central", widgetResizable=True)
@@ -175,6 +175,10 @@ class JanelaPrincipal(QMainWindow):
 
     def _criar_pagina_acoes(self) -> QWidget:
         return PaginaAcoes(self.repo)
+
+    def _envolver_paginas(self, paginas: QWidget) -> QWidget:
+        """Onde as páginas ficam (a interface QML põe um painel com cor própria em volta)."""
+        return paginas
 
     def _criar_pagina_lixeira(self) -> QWidget:
         return PaginaLixeira(self.repo)
