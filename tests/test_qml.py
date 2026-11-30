@@ -243,3 +243,26 @@ def test_listas_de_acoes_e_licoes_e_ficha_da_licao(app, repo, tmp_path):
     janela.licao.voltar()
     assert janela.paginas.currentWidget() is janela.pagina_licoes
     janela.close()
+
+
+def test_indicadores_em_qml(app, repo, tmp_path):
+    from gestao_rnc.interface_qml.pagina_indicadores import PaginaIndicadoresQml
+
+    _rnc(repo)
+    _rnc(repo)
+    _rnc(repo, "DIM-01", dia=datetime.date(2026, 10, 2))
+    janela = JanelaQml(repo, tmp_path)
+    pagina = janela.pagina_indicadores
+    assert isinstance(pagina, PaginaIndicadoresQml)
+    pagina.hoje = HOJE
+    pagina.atualizar()
+    ind = pagina.indicadores
+    assert ind.contagem == "3 de 3 RNCs"
+    assert ind.cartoes[0]["valor"] == "3"
+    assert [b["nome"] for b in ind.pareto] == ["SUP-01 Oxidação", "DIM-01 Espessura"]
+    assert ind.pareto[0]["destaque"] and ind.pareto[-1]["acumulado"] == 100
+    assert len(ind.meses) == 12 and ind.meses[-1]["quantidade"] == 2
+    ind.escolherPeriodo(0)                      # últimos 30 dias: a de outubro sai
+    assert ind.contagem == "2 de 3 RNCs"
+    pagina.exportar(tmp_path / "bi")
+    assert (tmp_path / "bi" / "rncs.csv").is_file() and not ind.exportadoErro

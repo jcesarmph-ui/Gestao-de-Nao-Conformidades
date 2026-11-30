@@ -89,7 +89,7 @@ class JanelaPrincipal(QMainWindow):
         self.pagina_rncs = self._criar_pagina_rncs()
         self.pagina_acoes = self._criar_pagina_acoes()
         self.pagina_licoes = self._criar_pagina_licoes()
-        self.pagina_indicadores = PaginaIndicadores(repositorio)
+        self.pagina_indicadores = self._criar_pagina_indicadores()
         self.pagina_lixeira = PaginaLixeira(repositorio)
         self.paginas.addWidget(self.pagina_rncs)
         self.paginas.addWidget(self.pagina_acoes)
@@ -175,6 +175,9 @@ class JanelaPrincipal(QMainWindow):
 
     def _criar_pagina_acoes(self) -> QWidget:
         return PaginaAcoes(self.repo)
+
+    def _criar_pagina_indicadores(self) -> QWidget:
+        return PaginaIndicadores(self.repo)
 
     def _criar_pagina_licoes(self) -> QWidget:
         return PaginaLicoes(self.repo)
