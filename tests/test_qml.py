@@ -287,3 +287,38 @@ def test_lixeira_em_qml(app, repo, tmp_path):
     assert lix.linhas == [] and repo.listar_rncs(lixeira=True) == []
     pagina.definir_modo(False)
     assert not lix.podeEditar
+
+
+def test_duas_pessoas_na_mesma_rnc(app, repo, tmp_path, monkeypatch):
+    """Sem trava do programa inteiro: só pergunta quando duas pessoas salvam a MESMA RNC."""
+    from gestao_rnc.dados.repositorio import ConflitoDeEdicao
+    from gestao_rnc.interface_qml import conflito
+
+    rnc = _rnc(repo)
+    outra = _rnc(repo, "DIM-01")
+    janela = JanelaQml(repo, tmp_path, identidade=("qualidade1", "PC-1"))
+    assert repo.usuario == "qualidade1 - PC-1" and janela._pode_editar
+    # Outra pessoa (outro PC) salva a mesma RNC enquanto ela está aberta aqui.
+    dela = repo.obter_rnc(rnc.id)
+    dela.lote = "MG-1"
+    repo.usuario = "qualidade2 - PC-2"
+    repo.alterar_rnc(dela)
+    repo.usuario = "qualidade1 - PC-1"
+    with pytest.raises(ConflitoDeEdicao) as erro:
+        repo.alterar_rnc(rnc)
+    assert erro.value.alterado_por == "qualidade2 - PC-2"
+    # RNC diferente: salva sem perguntar nada.
+    outra.lote = "MG-2"
+    repo.alterar_rnc(outra)
+    # Na ficha: "Voltar" não grava; "Ver" mostra o que foi salvo; "por cima" grava o meu.
+    escolhas = []
+    monkeypatch.setattr(conflito, "perguntar", lambda *_: escolhas.pop(0))
+    janela.abrir_ficha(rnc)
+    janela.ficha.definir("lote", "MG-MEU")
+    escolhas[:] = [""]
+    assert not janela.ficha.salvar()
+    assert repo.obter_rnc(rnc.id).lote == "MG-1"
+    escolhas[:] = ["por_cima"]
+    assert janela.ficha.salvar()
+    assert repo.obter_rnc(rnc.id).lote == "MG-MEU"
+    assert repo.obter_rnc(rnc.id).alterado_por == "qualidade1 - PC-1"

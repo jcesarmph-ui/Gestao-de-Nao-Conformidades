@@ -14,11 +14,12 @@ import platform
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 
+from gestao_rnc.dados.repositorio import ErroDeValidacao
 from gestao_rnc.interface.app import abrir_banco, pasta_dados_padrao
 from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_atual
 from gestao_rnc.interface.janela import LARGURA_MENU, JanelaPrincipal
@@ -38,6 +39,7 @@ from gestao_rnc.interface_qml.pagina_rncs import (
 from gestao_rnc.interface_qml.ponte import TEMAS, Ponte
 
 PASTA_QML = Path(__file__).parent / "qml"
+ATUALIZAR_LISTAS_MS = 30_000   # listas relidas sozinhas (o que outras pessoas salvaram)
 
 # As telas antigas, enquanto existirem, ganham as cores do QML para não destoar.
 CORES_ANTIGAS = {
@@ -92,6 +94,28 @@ class JanelaQml(JanelaPrincipal):
         self.volta_da_licao: QWidget | None = None
         self.pagina_licoes.ao_abrir = lambda licao: self.abrir_licao(licao, self._pode_editar)
         self.acao.ao_abrir_licao = self.abrir_licao
+
+    # --- Sem trava do programa inteiro (ADR 0003) ---------------------------------------------
+
+    def _ligar_trava(self) -> None:
+        """Todos editam ao mesmo tempo. Só quando duas pessoas salvam a MESMA ficha aparece a
+        pergunta (interface_qml/conflito.py). As listas se atualizam sozinhas a cada 30 s."""
+        usuario, computador = self.identidade
+        self.repo.usuario = f"{usuario} - {computador}"
+        self.aplicar_modo(None)
+        self.rotulo_modo.hide()
+        self.cadeado.hide()
+        self.relogio_listas = QTimer(self)
+        self.relogio_listas.setInterval(ATUALIZAR_LISTAS_MS)
+        self.relogio_listas.timeout.connect(self._atualizar_sozinho)
+        self.relogio_listas.start()
+
+    def _atualizar_sozinho(self) -> None:
+        """Relê o que outras pessoas salvaram (as fichas abertas não mudam no meio da digitação)."""
+        try:
+            self.atualizar_dados()
+        except ErroDeValidacao:   # banco ocupado: tenta de novo daqui a 30 s
+            pass
 
     def _ponte(self) -> Ponte:
         if not hasattr(self, "ponte"):

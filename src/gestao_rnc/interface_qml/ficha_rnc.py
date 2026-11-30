@@ -19,6 +19,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
+from gestao_rnc.interface_qml import conflito
 from gestao_rnc.regras import padronizacao
 from gestao_rnc.regras.acao_corretiva import motivos_para_abrir
 from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
@@ -389,7 +390,8 @@ class FichaRnc(QObject):
             reprovada_kg=kg["reprovada"], teve_devolucao=v["devolucao"], nf=v["nf"], of=v["of"],
             pdf=base.pdf if base else None,
             lancado_por=base.lancado_por if base else getpass.getuser(),
-            criado_em=base.criado_em if base else None, id=base.id if base else None)
+            criado_em=base.criado_em if base else None, id=base.id if base else None,
+            versao=base.versao if base else 0)
         return rnc, erros
 
     def _mostrar_erros(self, erros: list[str]) -> None:
@@ -428,7 +430,14 @@ class FichaRnc(QObject):
             if rnc.id is None:
                 rnc = self.repo.incluir_rnc(rnc)
             else:
-                self.repo.alterar_rnc(rnc)
+                resultado = conflito.gravar(
+                    self.janela, f"RNC {rnc.numero}",
+                    lambda forcar: self.repo.alterar_rnc(rnc, forcar=forcar))
+                if resultado == conflito.VER:
+                    self.abrir(self.repo.obter_rnc(rnc.id), self.pode_editar)
+                    return False
+                if resultado == conflito.VOLTAR:
+                    return False
             if self.pdf_escolhido is not None:
                 rnc.pdf = self.repo.copiar_pdf(self.pdf_escolhido, rnc.numero)
                 self.repo.alterar_rnc(rnc)

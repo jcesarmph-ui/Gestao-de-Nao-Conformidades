@@ -15,6 +15,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
+from gestao_rnc.interface_qml import conflito
 from gestao_rnc.regras.codigos import defeito_por_extenso
 from gestao_rnc.regras.devolucao import (
     FATURAMENTO,
@@ -174,7 +175,15 @@ class FichaDevolucao(QObject):
             self.mudou.emit()
             return False
         try:
-            self.devolucao = self.repo.salvar_devolucao(devolucao)
+            resultado = conflito.gravar(
+                self.janela, f"devolução {devolucao.numero}",
+                lambda forcar: self.repo.salvar_devolucao(devolucao, forcar=forcar))
+            if resultado == conflito.VER:
+                self.abrir(self.rnc, self.pode_editar)
+                return False
+            if resultado == conflito.VOLTAR:
+                return False
+            self.devolucao = resultado
         except ErroDeValidacao as erro:
             self._erros = erro.mensagens
             self.mudou.emit()
@@ -243,6 +252,6 @@ class FichaDevolucao(QObject):
             faturamento_responsavel=v["fat_resp"],
             faturamento_data=dia("fat_data", "Data do faturamento"),
             comentarios_financeiro=v["financeiro"],
-            lancado_por=base.lancado_por, criado_em=base.criado_em, id=base.id,
+            lancado_por=base.lancado_por, criado_em=base.criado_em, id=base.id, versao=base.versao,
             **{chave: bool(v[chave]) for chave, _t in FATURAMENTO})
         return devolucao, erros

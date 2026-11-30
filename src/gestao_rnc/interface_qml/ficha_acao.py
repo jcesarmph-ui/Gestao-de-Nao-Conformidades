@@ -15,6 +15,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
+from gestao_rnc.interface_qml import conflito
 from gestao_rnc.regras import padronizacao
 from gestao_rnc.regras.acao_corretiva import (
     AJUDA,
@@ -397,7 +398,7 @@ class FichaAcao(QObject):
             padronizar=[c for c, _t in PADRONIZAR if v[f"pad_{c}"]],
             padronizar_texto=v["padronizar_texto"], eficacia_texto=v["eficacia_texto"],
             eficacia_resultado=v["resultado"], encerrada_em=dia("encerrada", "Encerrada em"),
-            lancado_por=a.lancado_por, criado_em=a.criado_em, id=a.id)
+            lancado_por=a.lancado_por, criado_em=a.criado_em, id=a.id, versao=a.versao)
         return acao, erros
 
     def _gravar(self) -> bool:
@@ -410,7 +411,15 @@ class FichaAcao(QObject):
             self.mudou.emit()
             return False
         try:
-            self.acao = self.repo.salvar_acao(acao)
+            resultado = conflito.gravar(
+                self.janela, f"ação {acao.numero}",
+                lambda forcar: self.repo.salvar_acao(acao, forcar=forcar))
+            if resultado == conflito.VER:
+                self.abrir(self.repo.obter_acao(acao.id), None, self.pode_editar)
+                return False
+            if resultado == conflito.VOLTAR:
+                return False
+            self.acao = resultado
         except ErroDeValidacao as erro:
             self._erros = erro.mensagens
             self.mudou.emit()

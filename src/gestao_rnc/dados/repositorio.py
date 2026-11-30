@@ -66,6 +66,24 @@ def _escrita(metodo):
     return envolto
 
 
+class ConflitoDeEdicao(Exception):
+    """Outra pessoa salvou esta ficha depois que ela foi aberta aqui (ninguém trava o programa:
+    o aviso só aparece quando duas pessoas mexem na MESMA ficha — ADR 0003)."""
+
+    def __init__(self, alterado_por: str, alterado_em: str) -> None:
+        super().__init__(f"{alterado_por or 'Outra pessoa'} salvou esta ficha em {alterado_em}")
+        self.alterado_por = alterado_por
+        self.alterado_em = alterado_em
+
+
+def _versao_da_linha(objeto, linha: sqlite3.Row):
+    """Copia versão/quem/quando da linha do banco para o objeto lido."""
+    objeto.versao = linha["versao"] or 0
+    objeto.alterado_por = linha["alterado_por"] or ""
+    objeto.alterado_em = linha["alterado_em"] or ""
+    return objeto
+
+
 @dataclass
 class Trava:
     """Quem está editando agora."""
@@ -89,6 +107,7 @@ class Repositorio:
         self.ao_gravar = None  # chamado depois de cada gravação que deu certo
         self._gravacoes_abertas = 0
         self.pasta_dados: Path | None = None
+        self.usuario = ""   # "usuário - PC" de quem salva (a janela preenche)
 
     @classmethod
     def abrir(cls, caminho: Path, hoje: datetime.date | None = None) -> "Repositorio":
@@ -101,6 +120,31 @@ class Repositorio:
         repositorio = cls(conexao)
         repositorio.pasta_dados = Path(caminho).parent
         return repositorio
+
+    def _marcar_versao(self, tabela: str, objeto, forcar: bool,
+                       agora: datetime.datetime) -> None:
+        """Dentro da transação: recusa se outra pessoa salvou depois de a ficha ser aberta (a não
+        ser com `forcar`), e sobe a versão com quem salvou e quando."""
+        linha = self._conexao.execute(
+            f"SELECT versao, alterado_por, alterado_em FROM {tabela} WHERE id = ?",
+            (objeto.id,)).fetchone()
+        if linha is None:
+            raise ErroDeValidacao(["Esta ficha foi apagada por outra pessoa. Nada foi salvo."])
+        if (linha["versao"] or 0) != objeto.versao and not forcar:
+            raise ConflitoDeEdicao(linha["alterado_por"] or "", linha["alterado_em"] or "")
+        objeto.versao = (linha["versao"] or 0) + 1
+        objeto.alterado_por, objeto.alterado_em = self.usuario, f"{agora:%d/%m/%Y %H:%M}"
+        self._conexao.execute(
+            f"UPDATE {tabela} SET versao = ?, alterado_por = ?, alterado_em = ? WHERE id = ?",
+            (objeto.versao, objeto.alterado_por, objeto.alterado_em, objeto.id))
+
+    def _nova_versao(self, tabela: str, objeto, agora: datetime.datetime) -> None:
+        """Ficha nova: versão 1, com quem criou."""
+        objeto.versao, objeto.alterado_por = 1, self.usuario
+        objeto.alterado_em = f"{agora:%d/%m/%Y %H:%M}"
+        self._conexao.execute(
+            f"UPDATE {tabela} SET versao = 1, alterado_por = ?, alterado_em = ? WHERE id = ?",
+            (objeto.alterado_por, objeto.alterado_em, objeto.id))
 
     def fechar(self) -> None:
         self._conexao.close()
@@ -265,7 +309,7 @@ class Repositorio:
     @staticmethod
     def _rnc(linha: sqlite3.Row) -> Rnc:
         data = datetime.datetime.fromisoformat
-        return Rnc(
+        return _versao_da_linha(Rnc(
             numero=linha["numero"], chegada=data(linha["chegada"]), cliente=linha["cliente"],
             defeito=linha["defeito"], origem=linha["origem"],
             detectado_por=linha["detectado_por"], cliente_parado=bool(linha["cliente_parado"]),
@@ -277,7 +321,7 @@ class Repositorio:
             pdf=linha["pdf"], lancado_por=linha["lancado_por"] or "",
             criado_em=data(linha["criado_em"]), id=linha["id"],
             excluida_em=data(linha["excluida_em"]) if linha["excluida_em"] else None,
-            excluida_por=linha["excluida_por"])
+            excluida_por=linha["excluida_por"]), linha)
 
     @staticmethod
     def _conferir(rnc: Rnc) -> None:
@@ -319,14 +363,20 @@ class Repositorio:
             cursor = self._conexao.execute(
                 f"INSERT INTO rnc ({colunas}) VALUES ({marcas})",
                 self._valores(rnc) + (agora.isoformat(timespec="seconds"),))
-        rnc.id, rnc.criado_em = cursor.lastrowid, agora
+            rnc.id, rnc.criado_em = cursor.lastrowid, agora
+            self._nova_versao("rnc", rnc, agora)
         return rnc
 
     @_escrita
-    def alterar_rnc(self, rnc: Rnc) -> None:
+    def alterar_rnc(self, rnc: Rnc, forcar: bool = False,
+                    agora: datetime.datetime | None = None) -> None:
+        """Grava as mudanças. Se outra pessoa salvou esta RNC depois que ela foi aberta aqui,
+        levanta ConflitoDeEdicao — a não ser com `forcar` (a pessoa escolheu salvar por cima)."""
         self._conferir(rnc)
         campos = ", ".join(f"{c} = ?" for c in self._CAMPOS)
         with self._conexao:
+            self._conexao.execute("BEGIN IMMEDIATE")
+            self._marcar_versao("rnc", rnc, forcar, agora or datetime.datetime.now())
             self._conexao.execute(f"UPDATE rnc SET {campos} WHERE id = ?",
                                   self._valores(rnc) + (rnc.id,))
 
@@ -405,7 +455,7 @@ class Repositorio:
                     for p in self._conexao.execute(
                         "SELECT * FROM devolucao_pesagem WHERE devolucao_id = ? ORDER BY ordem",
                         (linha["id"],))]
-        return Devolucao(
+        return _versao_da_linha(Devolucao(
             rnc_id=rnc_id, numero=linha["numero"], nf_cliente=linha["nf_cliente"] or "",
             quantidade_kg=linha["quantidade_kg"], recebida_em=dia(linha["recebida_em"]),
             autorizado_por=linha["autorizado_por"] or "", motorista=linha["motorista"] or "",
@@ -422,15 +472,15 @@ class Repositorio:
             faturamento_data=dia(linha["faturamento_data"]),
             comentarios_financeiro=linha["comentarios_financeiro"] or "",
             lancado_por=linha["lancado_por"] or "",
-            criado_em=datetime.datetime.fromisoformat(linha["criado_em"]), id=linha["id"])
+            criado_em=datetime.datetime.fromisoformat(linha["criado_em"]), id=linha["id"]), linha)
 
     def numeros_rrdm(self) -> dict[int, str]:
         """rnc_id → número da devolução (para a lista de RNCs)."""
         return dict(self._conexao.execute("SELECT rnc_id, numero FROM devolucao").fetchall())
 
     @_escrita
-    def salvar_devolucao(self, devolucao: Devolucao,
-                         agora: datetime.datetime | None = None) -> Devolucao:
+    def salvar_devolucao(self, devolucao: Devolucao, agora: datetime.datetime | None = None,
+                         forcar: bool = False) -> Devolucao:
         """Inclui (com o próximo RRDM livre) ou altera; as linhas de pesagem são regravadas."""
         erros = conferir_devolucao(devolucao)
         if self.obter_rnc(devolucao.rnc_id) is None:
@@ -453,7 +503,9 @@ class Repositorio:
                     (devolucao.rnc_id, devolucao.numero) + self._valores_dev(devolucao)
                     + (devolucao.lancado_por, agora.isoformat(timespec="seconds")))
                 devolucao.id, devolucao.criado_em = cursor.lastrowid, agora
+                self._nova_versao("devolucao", devolucao, agora)
             else:
+                self._marcar_versao("devolucao", devolucao, forcar, agora)
                 campos = ", ".join(f"{c} = ?" for c in self._CAMPOS_DEV)
                 self._conexao.execute(f"UPDATE devolucao SET {campos} WHERE id = ?",
                                       self._valores_dev(devolucao) + (devolucao.id,))
@@ -509,7 +561,7 @@ class Repositorio:
                        "SELECT * FROM acao_tarefa WHERE acao_id = ? ORDER BY ordem", (id_acao,))]
         rncs = [r for (r,) in self._conexao.execute(
             "SELECT rnc_id FROM acao_rnc WHERE acao_id = ? ORDER BY rnc_id", (id_acao,))]
-        return AcaoCorretiva(
+        return _versao_da_linha(AcaoCorretiva(
             rnc_ids=rncs, numero=linha["numero"], aberta_em=hora(linha["aberta_em"]),
             titulo=linha["titulo"] or "", problema=linha["problema"] or "",
             abrangencia=linha["abrangencia"] or "", equipe=itens.get("equipe", []),
@@ -528,7 +580,7 @@ class Repositorio:
             eficacia_resultado=linha["eficacia_resultado"],
             encerrada_em=dia(linha["encerrada_em"]), lancado_por=linha["lancado_por"] or "",
             criado_em=hora(linha["criado_em"]), id=id_acao,
-            excluida_em=hora(linha["excluida_em"]), excluida_por=linha["excluida_por"])
+            excluida_em=hora(linha["excluida_em"]), excluida_por=linha["excluida_por"]), linha)
 
     def obter_acao(self, id_acao: int) -> AcaoCorretiva | None:
         linha = self._conexao.execute(
@@ -561,8 +613,8 @@ class Repositorio:
         return sorted(grafias_preferidas(nomes).values(), key=chave)
 
     @_escrita
-    def salvar_acao(self, acao: AcaoCorretiva,
-                    agora: datetime.datetime | None = None) -> AcaoCorretiva:
+    def salvar_acao(self, acao: AcaoCorretiva, agora: datetime.datetime | None = None,
+                    forcar: bool = False) -> AcaoCorretiva:
         """Inclui (com o próximo AC livre) ou altera; as listas e tarefas são regravadas."""
         erros = conferir_acao(acao)
         if any(self.obter_rnc(rnc_id) is None for rnc_id in acao.rnc_ids):
@@ -589,7 +641,9 @@ class Repositorio:
                     + self._valores_ac(acao)
                     + (acao.lancado_por, agora.isoformat(timespec="seconds")))
                 acao.id, acao.criado_em = cursor.lastrowid, agora
+                self._nova_versao("acao_corretiva", acao, agora)
             else:
+                self._marcar_versao("acao_corretiva", acao, forcar, agora)
                 campos = ", ".join(f"{c} = ?" for c in ("aberta_em",) + self._CAMPOS_AC)
                 self._conexao.execute(
                     f"UPDATE acao_corretiva SET {campos} WHERE id = ?",
@@ -655,13 +709,13 @@ class Repositorio:
     def _licao(linha: sqlite3.Row) -> Licao:
         def hora(valor):
             return datetime.datetime.fromisoformat(valor) if valor else None
-        return Licao(
+        return _versao_da_linha(Licao(
             titulo=linha["titulo"], defeito=linha["defeito"], acao_id=linha["acao_id"],
             data=datetime.date.fromisoformat(linha["data"]) if linha["data"] else None,
             o_que_aconteceu=linha["o_que_aconteceu"] or "", causa=linha["causa"] or "",
             aprendizado=linha["aprendizado"] or "", o_que_mudou=linha["o_que_mudou"] or "",
             autor=linha["autor"] or "", criado_em=hora(linha["criado_em"]), id=linha["id"],
-            excluida_em=hora(linha["excluida_em"]), excluida_por=linha["excluida_por"])
+            excluida_em=hora(linha["excluida_em"]), excluida_por=linha["excluida_por"]), linha)
 
     def obter_licao(self, id_licao: int) -> Licao | None:
         linha = self._conexao.execute(
@@ -684,7 +738,8 @@ class Repositorio:
             (id_acao,))]
 
     @_escrita
-    def salvar_licao(self, licao: Licao, agora: datetime.datetime | None = None) -> Licao:
+    def salvar_licao(self, licao: Licao, agora: datetime.datetime | None = None,
+                     forcar: bool = False) -> Licao:
         erros = conferir_licao(licao)
         if erros:
             raise ErroDeValidacao(erros)
@@ -694,6 +749,7 @@ class Repositorio:
                    licao.o_que_aconteceu.strip(), licao.causa.strip(),
                    licao.aprendizado.strip(), licao.o_que_mudou.strip(), licao.autor)
         with self._conexao:
+            self._conexao.execute("BEGIN IMMEDIATE")
             if licao.id is None:
                 colunas = ", ".join(self._CAMPOS_LICAO + ("criado_em",))
                 marcas = ", ".join("?" * (len(self._CAMPOS_LICAO) + 1))
@@ -701,7 +757,9 @@ class Repositorio:
                     f"INSERT INTO licao ({colunas}) VALUES ({marcas})",
                     valores + (agora.isoformat(timespec="seconds"),))
                 licao.id, licao.criado_em = cursor.lastrowid, agora
+                self._nova_versao("licao", licao, agora)
             else:
+                self._marcar_versao("licao", licao, forcar, agora)
                 campos = ", ".join(f"{c} = ?" for c in self._CAMPOS_LICAO)
                 self._conexao.execute(f"UPDATE licao SET {campos} WHERE id = ?",
                                       valores + (licao.id,))

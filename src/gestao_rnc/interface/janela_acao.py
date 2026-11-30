@@ -515,7 +515,8 @@ class JanelaAcao(QDialog):
             eficacia_texto=self.campo_eficacia.toPlainText(),
             eficacia_resultado=self.campo_resultado.currentData(),
             encerrada_em=dia(self.campo_encerrada.text(), "Encerrada em"),
-            lancado_por=self.acao.lancado_por, criado_em=self.acao.criado_em, id=self.acao.id)
+            lancado_por=self.acao.lancado_por, criado_em=self.acao.criado_em, id=self.acao.id,
+            versao=self.acao.versao)
         # porquês vazios no fim não contam
         for lista in (acao.porques_ocorrencia, acao.porques_deteccao):
             while lista and not lista[-1].strip():

@@ -12,6 +12,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
+from gestao_rnc.interface_qml import conflito
 from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
 from gestao_rnc.regras.codigos import DEFEITOS, defeito_por_extenso
 from gestao_rnc.regras.licao import AJUDA, Licao, conferir, pendencias
@@ -111,7 +112,15 @@ class FichaLicao(QObject):
             self.mudou.emit()
             return False
         try:
-            self.licao = self.repo.salvar_licao(licao)
+            resultado = conflito.gravar(
+                self.janela, f"lição \"{licao.titulo}\"",
+                lambda forcar: self.repo.salvar_licao(licao, forcar=forcar))
+            if resultado == conflito.VER:
+                self.abrir(self.repo.obter_licao(licao.id), self.pode_editar)
+                return False
+            if resultado == conflito.VOLTAR:
+                return False
+            self.licao = resultado
         except ErroDeValidacao as erro:
             self._erros = erro.mensagens
             self.mudou.emit()
@@ -159,5 +168,5 @@ class FichaLicao(QObject):
         licao = Licao(titulo=v["titulo"], defeito=v["defeito"], acao_id=base.acao_id, data=data,
                       o_que_aconteceu=v["aconteceu"], causa=v["causa"],
                       aprendizado=v["aprendizado"], o_que_mudou=v["mudou"], autor=base.autor,
-                      criado_em=base.criado_em, id=base.id)
+                      criado_em=base.criado_em, id=base.id, versao=base.versao)
         return licao, erros

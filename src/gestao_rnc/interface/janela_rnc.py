@@ -350,7 +350,8 @@ class JanelaRnc(QDialog):
             nf=self.campo_nf.text(), of=self.campo_of.text(),
             pdf=base.pdf if base else None,
             lancado_por=base.lancado_por if base else getpass.getuser(),
-            criado_em=base.criado_em if base else None, id=base.id if base else None)
+            criado_em=base.criado_em if base else None, id=base.id if base else None,
+            versao=base.versao if base else 0)
         return rnc, erros
 
     # --- Avisos ----------------------------------------------------------------------------

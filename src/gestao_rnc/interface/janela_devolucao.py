@@ -328,7 +328,7 @@ class JanelaDevolucao(QDialog):
             faturamento_responsavel=self.faturamento.responsavel.text(),
             faturamento_data=dia(self.faturamento.data, "Data do faturamento"),
             comentarios_financeiro=self.campo_financeiro.toPlainText(),
-            lancado_por=base.lancado_por, criado_em=base.criado_em, id=base.id,
+            lancado_por=base.lancado_por, criado_em=base.criado_em, id=base.id, versao=base.versao,
             **{chave: caixa.isChecked() for chave, caixa in self.caixas_faturamento.items()})
         return devolucao, erros
 

@@ -28,6 +28,9 @@ class Licao:
     o_que_mudou: str = ""
     autor: str = ""
     criado_em: datetime.datetime | None = None
+    versao: int = 0               # sobe a cada gravação (aviso de duas pessoas na mesma ficha)
+    alterado_por: str = ""        # quem salvou por último ("usuário - PC")
+    alterado_em: str = ""         # quando (dd/mm/aaaa hh:mm)
     id: int | None = None
     excluida_em: datetime.datetime | None = None
     excluida_por: str | None = None

@@ -133,7 +133,7 @@ class JanelaLicao(QDialog):
             causa=self.campo_causa.toPlainText(),
             aprendizado=self.campo_aprendizado.toPlainText(),
             o_que_mudou=self.campo_mudou.toPlainText(), autor=base.autor,
-            criado_em=base.criado_em, id=base.id)
+            criado_em=base.criado_em, id=base.id, versao=base.versao)
         return licao, erros
 
     def _mostrar_pendencias(self, *_args) -> None:

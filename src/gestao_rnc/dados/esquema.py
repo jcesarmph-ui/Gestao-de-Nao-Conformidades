@@ -10,7 +10,7 @@ A versão do esquema fica em `metadados`.
 import sqlite3
 from pathlib import Path
 
-VERSAO_ESQUEMA = 5
+VERSAO_ESQUEMA = 6
 
 TABELAS = """
 CREATE TABLE IF NOT EXISTS metadados (
@@ -194,6 +194,14 @@ def criar_tabelas(conexao: sqlite3.Connection) -> None:
     for coluna in ("nf", "of"):
         if coluna not in colunas:
             conexao.execute(f"ALTER TABLE rnc ADD COLUMN {coluna} TEXT")
+    # Versão 5 → 6: sem trava do programa inteiro; cada ficha guarda a versão e quem salvou.
+    for tabela in ("rnc", "devolucao", "acao_corretiva", "licao"):
+        existentes = {linha[1] for linha in conexao.execute(f"PRAGMA table_info({tabela})")}
+        for coluna, tipo in (("versao", "INTEGER NOT NULL DEFAULT 0"),
+                             ("alterado_por", "TEXT DEFAULT ''"),
+                             ("alterado_em", "TEXT DEFAULT ''")):
+            if coluna not in existentes:
+                conexao.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
     if versao(conexao) < VERSAO_ESQUEMA:
         conexao.execute("INSERT OR REPLACE INTO metadados (chave, valor) "
                         "VALUES ('versao_esquema', ?)", (str(VERSAO_ESQUEMA),))
