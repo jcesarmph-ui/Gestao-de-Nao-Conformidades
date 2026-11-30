@@ -42,7 +42,7 @@ from gestao_rnc.interface.paginas import (
 from gestao_rnc.interface.preferencias import gravar_tema
 from gestao_rnc.interface.recursos import recurso
 from gestao_rnc.interface.tema_icones import icone, pixmap, por_icone, repintar_icones
-from gestao_rnc.regras.acao_corretiva import motivos_para_abrir, situacao
+from gestao_rnc.regras.acao_corretiva import reincidencias_sem_acao, situacao
 from gestao_rnc.regras.trava import (
     INTERVALO_CONSULTA,
     INTERVALO_SINAL,
@@ -60,7 +60,8 @@ INDICADORES = [
     ("Prazos vencendo", "Etapas que vencem nos próximos dias"),
     ("RNCs abertas", "Registros de não conformidade ainda não encerrados"),
     ("Eficácia a verificar", "Ações implantadas que precisam ser conferidas: o problema voltou?"),
-    ("Reincidência sem ação", "Mesmo defeito repetido sem ação corretiva aberta"),
+    ("Reincidência sem ação", "Problemas repetidos (mesmo defeito 3× no mesmo cliente em 90 dias)"
+     " sem ação corretiva"),
 ]
 # Páginas do menu lateral (Indicadores na fase 0.6).
 PAGINAS = ["Painel", "RNCs", "Ações corretivas", "Lições aprendidas", "Indicadores", "Lixeira"]
@@ -235,9 +236,8 @@ class JanelaPrincipal(QMainWindow):
         self.valores_painel["Eficácia a verificar"].setText(str(sum(
             1 for a in acoes if situacao(a) == "D8 — verificar eficácia")))
         com_acao = set(self.repo.acoes_da_rnc())
-        self.valores_painel["Reincidência sem ação"].setText(str(sum(
-            1 for r in rncs if any("vezes" in m for m in
-                                   motivos_para_abrir(r, rncs, r.id in com_acao)))))
+        self.valores_painel["Reincidência sem ação"].setText(
+            str(reincidencias_sem_acao(rncs, com_acao)))
 
     def abrir_pagina(self, numero: int) -> None:
         self.itens_menu[numero].setChecked(True)

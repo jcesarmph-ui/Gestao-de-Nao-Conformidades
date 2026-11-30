@@ -159,3 +159,17 @@ def test_dinheiro_com_centavos():
         reais_do_texto("abc")
     acao = AcaoCorretiva(tarefas=[Tarefa("a", custo=100), Tarefa("b"), Tarefa("c", custo=250.5)])
     assert custo_total(acao) == 350.5
+
+
+def test_reincidencia_conta_o_problema_e_nao_cada_rnc():
+    """5 oxidações da mesma cliente em 90 dias = 1 problema repetido; com ação, 0."""
+    import datetime as dt
+
+    from gestao_rnc.regras.acao_corretiva import reincidencias_sem_acao
+    from gestao_rnc.regras.rnc import Rnc
+
+    rncs = [Rnc(id=i, numero=f"{i:03d}/26", cliente="Metalúrgica Vale Azul",
+                defeito="SUP-01", chegada=dt.date(2026, 11, i))
+            for i in range(1, 6)]
+    assert reincidencias_sem_acao(rncs, set()) == 1
+    assert reincidencias_sem_acao(rncs, {1, 2, 3, 4, 5}) == 0

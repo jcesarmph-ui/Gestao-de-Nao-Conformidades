@@ -231,6 +231,16 @@ def motivos_para_abrir(rnc, todas: list, ja_tem_acao: bool) -> list[str]:
     return motivos
 
 
+def reincidencias_sem_acao(todas: list, com_acao: set) -> int:
+    """Quantos problemas repetidos (mesmo cliente + mesmo defeito, 3× em 90 dias) estão sem ação.
+
+    Conta o PROBLEMA, não cada RNC (pedido de 2026-11-30): 17 oxidações da mesma cliente
+    contam como 1 reincidência, senão o número fica enorme e não ajuda a decidir.
+    """
+    return len({(chave(r.cliente), r.defeito) for r in todas
+                if any("vezes" in m for m in motivos_para_abrir(r, todas, r.id in com_acao))})
+
+
 def reais_para_tela(valor: float | None, com_rs: bool = False) -> str:
     """1350 → "1.350,00" (dinheiro sempre com centavos; padrão do usuário); None → ""."""
     if valor is None:
