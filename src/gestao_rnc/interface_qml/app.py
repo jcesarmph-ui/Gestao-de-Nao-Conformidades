@@ -1,15 +1,17 @@
-"""Abre o programa com a interface nova em QML (fase 0.7, em construção).
+"""Abre o programa com a interface em QML — é o programa principal desde a fase 0.7.
 
 Tudo numa janela só (pedido do usuário em 2026-11-27: "quero que mude a tela na mesma
 janela"). A janela é a de sempre (`interface/janela.py`: páginas, trava de edição, avisos); o
 menu e o Painel são QML encaixados nela com `QQuickWidget`. Cada página refeita em QML entra no
 mesmo lugar, até não sobrar tela antiga.
 
-Rodar: `.venv/Scripts/python -m gestao_rnc.interface_qml.app`
+Rodar: `.venv/Scripts/python -m gestao_rnc` (ou o `.exe`). A interface antiga (`interface/`)
+fica só como base das páginas que a janela QML ainda herda.
 """
 
 import ctypes
 import getpass
+import os
 import platform
 import sys
 from pathlib import Path
@@ -24,7 +26,7 @@ from gestao_rnc.interface.app import abrir_banco, pasta_dados_padrao
 from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_atual
 from gestao_rnc.interface.janela import LARGURA_MENU, JanelaPrincipal
 from gestao_rnc.interface.preferencias import ler_tema
-from gestao_rnc.interface.recursos import recurso
+from gestao_rnc.interface.recursos import ocultar_pasta, recurso
 from gestao_rnc.interface_qml.ficha_acao import FichaAcao
 from gestao_rnc.interface_qml.ficha_devolucao import FichaDevolucao
 from gestao_rnc.interface_qml.ficha_licao import FichaLicao
@@ -291,12 +293,21 @@ def main() -> int:
     except Exception as erro:  # noqa: BLE001 — qualquer falha ao abrir vira mensagem na tela
         QMessageBox.critical(None, "Erro ao abrir o banco de dados", str(erro))
         return 1
+    if getattr(sys, "frozen", False):
+        ocultar_pasta(pasta)  # na rede, só o .exe aparece
     icone = recurso("icone_mg.png", pasta)
     if icone.is_file():
         app.setWindowIcon(QIcon(str(icone)))
     janela = JanelaQml(repositorio, pasta, identidade=(getpass.getuser(), platform.node()),
                        copia_de=oficial)
     janela.showMaximized()
+    # Conferência: com GESTAO_RNC_FOTO=<arquivo.png>, abre, tira a foto da janela e fecha.
+    foto = os.environ.get("GESTAO_RNC_FOTO")
+    if foto:
+        def fotografar_e_sair(janela=janela) -> None:
+            janela.grab().save(foto)
+            janela.close()
+        QTimer.singleShot(3000, fotografar_e_sair)
     try:
         return app.exec()
     finally:

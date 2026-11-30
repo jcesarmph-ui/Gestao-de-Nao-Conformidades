@@ -2,7 +2,7 @@
 
 import sys
 
-from gestao_rnc.interface.app import main
+from gestao_rnc.interface_qml.app import main
 
 if __name__ == "__main__":
     sys.exit(main())
