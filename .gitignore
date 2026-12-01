@@ -1,5 +1,5 @@
 # Dados reais da empresa (nunca vão para o GitHub)
-dados/
+/dados/
 
 # Regras do projeto (só no PC; cópia no claude-config)
 CLAUDE.md
@@ -15,3 +15,4 @@ dist/
 *.spec
 *.db
 *.db-journal
+*.egg-info/
