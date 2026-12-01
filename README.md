@@ -37,6 +37,7 @@
   <a href="#-em-números">Em números</a> •
   <a href="#-telas">Telas</a> •
   <a href="#-funcionalidades">Funcionalidades</a> •
+  <a href="#-integração-com-o-power-bi">Power BI</a> •
   <a href="#-como-o-processo-funciona">Como funciona</a> •
   <a href="#-arquitetura">Arquitetura</a> •
   <a href="#-modelo-de-dados">Dados</a> •
@@ -58,7 +59,7 @@ transformado em lição aprendida — e os números se formam sozinhos com o ac�
 | Causa raiz quase nunca investigada. | Análise **8D** com espinha de peixe (**Ishikawa 6M**) desenhada e **5 Porquês** de ocorrência e de detecção. | Ações sobre a causa, não só sobre o material. |
 | Mesmo defeito volta sem ninguém perceber. | **Aviso automático de reincidência**: mesmo defeito 3× no mesmo cliente em 90 dias, ou detectado pelo cliente. | Ação corretiva aberta na hora certa. |
 | Nada se aprende com o que já aconteceu. | **Verificação de eficácia** + base de **lições aprendidas**, mostradas na própria RNC do mesmo defeito. | Melhoria contínua (PDCA). |
-| Sem números para decidir. | Página de **Indicadores** e **exportação para o Power BI** com um clique. | Pareto, escape, origem, clientes e tempo de fechamento. |
+| Sem números para decidir. | Página de **Indicadores** e **integração com o Power BI** (exportação com um clique e painel pronto). | Pareto, escape, origem, clientes e tempo de fechamento. |
 | Texto livre impossível de somar. | **Códigos** de defeito (o quê) e origem (por quê), separados. | Pareto confiável, sem "Outros" escondendo o problema. |
 
 ```mermaid
@@ -162,6 +163,30 @@ mindmap
 | Outros | OUT-99 (repetido 3× vira código novo) |
 
 </details>
+
+## 📈 Integração com o Power BI
+
+O programa exporta os dados para o **Power BI** com um clique (página Indicadores → **Exportar
+para o Power BI**). O painel lê os arquivos exportados e, com **Atualizar**, se monta sozinho com
+os registros novos — sem digitar nada duas vezes.
+
+<p align="center">
+  <img src="docs/telas/09_powerbi.png" alt="Painel no Power BI" width="100%"/><br/>
+  <i>Painel no Power BI (dados fictícios): total de RNCs, escape, kg envolvidos, Pareto com % acumulada, RNCs por mês, por origem e por cliente/fornecedor, com filtro por mês.</i>
+</p>
+
+```mermaid
+flowchart LR
+    A[🗄️ Banco do programa] -->|Exportar para o Power BI| B[📄 rncs.csv<br/>acoes_corretivas.csv<br/>acao_rnc.csv]
+    B -->|Power Query| C[📊 Modelo + DAX<br/>Acumulado %, Escape %]
+    C -->|Atualizar| D[📈 Painel]
+```
+
+| Arquivo exportado | Conteúdo |
+|---|---|
+| `rncs.csv` | Uma linha por RNC: data, mês, cliente, defeito, família, origem, escape, disposição, kg, devolução e ação ligada. |
+| `acoes_corretivas.csv` | Uma linha por ação: abertura, situação, encerramento e **dias até encerrar**. |
+| `acao_rnc.csv` | Ligação entre ações e RNCs (uma ação pode tratar várias RNCs). |
 
 ## 🔁 Como o processo funciona
 
