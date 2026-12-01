@@ -168,7 +168,7 @@ def test_reincidencia_conta_o_problema_e_nao_cada_rnc():
     from gestao_rnc.regras.acao_corretiva import reincidencias_sem_acao
     from gestao_rnc.regras.rnc import Rnc
 
-    rncs = [Rnc(id=i, numero=f"{i:03d}/26", cliente="JFER",
+    rncs = [Rnc(id=i, numero=f"{i:03d}/26", cliente="Metalúrgica Vale Azul",
                 defeito="SUP-01", chegada=dt.date(2026, 11, i))
             for i in range(1, 6)]
     assert reincidencias_sem_acao(rncs, set()) == 1
