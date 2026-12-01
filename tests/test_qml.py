@@ -1,0 +1,326 @@
+"""Fase 0.7: interface nova em QML (casca + Painel). Dados fictícios, modo offscreen."""
+
+import datetime
+
+import pytest
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from gestao_rnc.dados.repositorio import Repositorio
+from gestao_rnc.interface_qml.app import JanelaQml
+from gestao_rnc.interface_qml.ponte import PAGINAS, Ponte
+from gestao_rnc.regras.rnc import Rnc
+
+HOJE = datetime.date(2026, 11, 27)
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def repo(tmp_path):
+    with Repositorio.abrir(tmp_path / "gestao_rnc.db") as repositorio:
+        yield repositorio
+
+
+def _rnc(repo, defeito="SUP-01", devolucao=False, dia=HOJE):
+    return repo.incluir_rnc(Rnc(numero="", chegada=datetime.datetime.combine(
+        dia, datetime.time(8)), cliente="Cliente Alfa", defeito=defeito,
+        teve_devolucao=devolucao))
+
+
+def test_ponte_painel(app, repo, tmp_path):
+    _rnc(repo, devolucao=True)
+    _rnc(repo)
+    _rnc(repo, "DIM-01", dia=datetime.date(2025, 6, 1))   # ano passado: fora do Pareto do ano
+    ponte = Ponte(repo, tmp_path, hoje=HOJE)
+    cartoes = {c["nome"]: c["valor"] for c in ponte.cartoes}
+    assert cartoes["RNCs em 2026"] == 2 and cartoes["Devoluções no mês"] == 1
+    assert [p["nome"] for p in ponte.pareto] == ["Oxidação"]
+    assert ponte.ultimas[0]["etiqueta"] == "Falta preencher"
+    assert ponte.ultimas[0]["cor"] == "aviso"
+    assert ponte.paginas == PAGINAS and ponte.versao
+
+
+def test_trocar_tema_grava_a_escolha(app, repo, tmp_path):
+    gravados = []
+    ponte = Ponte(repo, tmp_path, "escuro", ao_trocar_tema=gravados.append)
+    escuro = ponte.cores["fundo"]
+    ponte.trocarTema()
+    assert ponte.tema == "claro" and gravados == ["claro"]
+    assert ponte.cores["fundo"] != escuro
+
+
+def test_menu_troca_a_pagina_na_mesma_janela(app, repo, tmp_path):
+    _rnc(repo)
+    janela = JanelaQml(repo, tmp_path)
+    assert janela.paginas.currentIndex() == 0
+    janela.ponte.abrirPagina(1)                 # clique em "RNCs" no menu QML
+    assert janela.paginas.currentWidget() is janela.pagina_rncs
+    assert janela.ponte.paginaAtual == 1
+    janela.ponte.abrirPagina(4)
+    assert janela.paginas.currentWidget() is janela.pagina_indicadores
+    janela.abrir_pagina(0)                      # voltar ao Painel acende a pílula certa
+    assert janela.ponte.paginaAtual == 0
+    janela.trocar_tema()
+    assert janela.ponte.tema == janela.ponte.tema  # QML acompanha sem erro
+    janela.close()
+
+
+def test_lista_de_rncs_em_qml(app, repo, tmp_path, monkeypatch):
+    _rnc(repo)
+    _rnc(repo, "DIM-01")
+    janela = JanelaQml(repo, tmp_path)
+    pagina = janela.pagina_rncs
+    assert pagina.lista.contagem == "2 RNCs"
+    pagina.lista.pesquisar("espessura")              # sem acento/maiúscula também acha
+    assert [li["defeito"] for li in pagina.lista.linhas] == ["DIM-01 Espessura"]
+    assert pagina.lista.contagem == "1 de 2"
+    abertas = []
+    monkeypatch.setattr(pagina, "abrir", abertas.append)
+    pagina.lista.abrir(0)                             # NOVA RNC
+    assert abertas == [None]
+    pagina.definir_modo(False)
+    assert not pagina.lista.podeEditar
+    janela.close()
+
+
+def test_ficha_qml_nova_rnc(app, repo, tmp_path, monkeypatch):
+    _rnc(repo)                                                  # "Cliente Alfa" já usado
+    janela = JanelaQml(repo, tmp_path)
+    janela.pagina_rncs.lista.abrir(0)                           # NOVA RNC
+    ficha = janela.ficha
+    assert janela.paginas.currentWidget() is janela.ficha_qml   # mesma janela
+    assert ficha.nova and ficha.numeroRnc == "002/26"
+    assert not ficha.salvar()
+    assert "cliente" in ficha.erros
+    ficha.definir("cliente", "cliente alfa ltda")
+    assert "nome novo" in ficha.avisoCliente and "Cliente Alfa" in ficha.avisoCliente
+    assert ficha.sugestoes("alf") == ["Cliente Alfa"]
+    ficha.definir("cliente", "Cliente Alfa")
+    ficha.definir("quantidade", "1.500,5")
+    ficha.definir("defeito", "SUP-01")
+    ficha.definir("parado", True)
+    assert "origem" in ficha.pendentes and "defeito" not in ficha.pendentes
+    assert ficha.prazo.startswith("até")
+    assert ficha.salvar()
+    assert janela.paginas.currentWidget() is janela.pagina_rncs  # voltou à lista
+    salva = repo.listar_rncs()[0]
+    assert salva.quantidade_kg == 1500.5 and salva.cliente_parado and salva.defeito == "SUP-01"
+    assert janela.pagina_rncs.lista.contagem == "2 RNCs"
+    janela.close()
+
+
+def test_ficha_qml_avisos_e_sair_sem_salvar(app, repo, tmp_path, monkeypatch):
+    rnc = _rnc(repo)
+    janela = JanelaQml(repo, tmp_path)
+    janela.abrir_ficha(rnc)
+    ficha = janela.ficha
+    assert ficha.campos["cliente"] == "Cliente Alfa" and not ficha.nova
+    ficha.definir("quantidade", "abc")
+    assert not ficha.salvar() and "só números" in ficha.erros
+    respostas = []
+    monkeypatch.setattr("gestao_rnc.interface_qml.ficha_rnc.QMessageBox.question",
+                        lambda *a: respostas.append(a) or QMessageBox.No)
+    ficha.voltar()                                              # pergunta e fica
+    assert respostas and janela.paginas.currentWidget() is janela.ficha_qml
+    monkeypatch.setattr("gestao_rnc.interface_qml.app.QMessageBox.question",
+                        lambda *a: QMessageBox.Yes)
+    janela.ponte.abrirPagina(0)                                 # menu: pergunta e sai
+    assert janela.paginas.currentIndex() == 0
+    janela.close()
+
+
+def test_ficha_qml_modo_consulta(app, repo, tmp_path):
+    rnc = _rnc(repo)
+    janela = JanelaQml(repo, tmp_path)
+    janela._pode_editar = False
+    janela.abrir_ficha(rnc)
+    ficha = janela.ficha
+    assert not ficha.podeEditar and "SOMENTE CONSULTA" in ficha.titulo
+    ficha.definir("cliente", "Outro")                           # travado: não muda
+    assert ficha.campos["cliente"] == "Cliente Alfa"
+    assert ficha.pendentes == ""
+    janela.close()
+
+
+def test_devolucao_qml_na_mesma_janela(app, repo, tmp_path):
+    rnc = _rnc(repo, devolucao=True)
+    janela = JanelaQml(repo, tmp_path)
+    janela.abrir_ficha(rnc)
+    assert janela.ficha.botaoDevolucao == "Abrir ficha da devolução"
+    versao = repo.listar_rncs()[0].versao
+    janela.ficha.abrirDevolucao()
+    assert repo.listar_rncs()[0].versao == versao   # sem mudança na RNC: não grava à toa
+    assert janela.paginas.currentWidget() is janela.devolucao_qml
+    dev = janela.devolucao
+    assert dev.numero == "RRDM 003/26" and dev.nova and dev.rncNumero == rnc.numero
+    dev.definir("quantidade", "1.000")
+    dev.definir("p0_bruto", "700")
+    dev.definir("p0_tara", "50")
+    dev.definir("p1_bruto", "300")
+    assert dev.liquidos[:2] == ["650", "300"] and dev.soma == "950 kg"
+    assert "diferente da quantidade" in dev.avisos
+    dev.definir("p1_tara", "abc")
+    assert not dev.salvar() and "tara só com números" in dev.erros
+    dev.definir("p1_tara", "")
+    dev.definir("fat_sefaz", True)
+    dev.definir("recebida", "20/11/2026")
+    assert dev.salvar()
+    assert janela.paginas.currentWidget() is janela.ficha_qml   # voltou à RNC
+    assert janela.ficha.botaoDevolucao == "Abrir ficha da devolução (RRDM 003/26)"
+    gravada = repo.obter_devolucao(rnc.id)
+    assert gravada.fat_sefaz and gravada.recebida_em == datetime.date(2026, 11, 20)
+    assert [p.liquido_kg for p in gravada.pesagens] == [650, 300]
+    janela.close()
+
+
+def test_acao_qml_pela_rnc_e_pela_lista(app, repo, tmp_path):
+    from gestao_rnc.regras.acao_corretiva import AcaoCorretiva  # noqa: F401
+    rnc = _rnc(repo)
+    janela = JanelaQml(repo, tmp_path)
+    janela.abrir_ficha(rnc)
+    janela.ficha.abrirAcao()
+    assert janela.paginas.currentWidget() is janela.acao_qml
+    acao = janela.acao
+    assert acao.numero == "AC 001/26" and acao.nova
+    assert acao.campos["titulo"] == "Oxidação — Cliente Alfa"
+    assert [r["marcada"] for r in acao.rncs] == [True]
+    acao.definir("pessoa", "Ana Qualidade")
+    acao.adicionarPessoa()
+    acao.adicionarPessoa()                               # vazio: nada
+    assert acao.pessoasEquipe == ["Ana Qualidade"]
+    acao.definir("ish3", "Plástico rasgado\nSobra velha")
+    acao.definir("po0", "Umidade entrou")
+    acao.definir("causa_oc", "Sem troca do plástico")
+    acao.definir("t0_desc", "Trocar plástico das sobras")
+    acao.definir("t0_tipo", "Corretiva")
+    acao.definir("t0_custo", "350")
+    acao.definir("t0_concl", "01/12/2026")
+    assert acao.custoTotal == "R$ 350,00"
+    assert acao.situacao == "D3 — contenção"
+    assert "D6: a ação 1 está sem responsável ou prazo." in acao.pendentes
+    assert acao.salvar()
+    assert janela.paginas.currentWidget() is janela.ficha_qml        # voltou à RNC
+    assert janela.ficha.botaoAcao == "Abrir AC 001/26"
+    gravada = repo.listar_acoes()[0]
+    assert gravada.ishikawa == {"Material": ["Plástico rasgado", "Sobra velha"]}
+    assert gravada.equipe == ["Ana Qualidade"] and gravada.tarefas[0].custo == 350
+    assert gravada.porques_ocorrencia == ["Umidade entrou"]
+    janela.abrir_pagina(2)                                           # lista de ações
+    janela.pagina_acoes.abrir(gravada)
+    assert janela.paginas.currentWidget() is janela.acao_qml
+    janela.acao.voltar()
+    assert janela.paginas.currentWidget() is janela.pagina_acoes
+    janela.close()
+
+
+def test_listas_de_acoes_e_licoes_e_ficha_da_licao(app, repo, tmp_path):
+    from gestao_rnc.regras.acao_corretiva import AcaoCorretiva
+    rnc = _rnc(repo)
+    repo.salvar_acao(AcaoCorretiva(rnc_ids=[rnc.id], titulo="Oxidação nas sobras"))
+    janela = JanelaQml(repo, tmp_path)
+    acoes = janela.pagina_acoes
+    assert acoes.lista.contagem == "1 ação"
+    acoes.lista.pesquisar("sobras")
+    assert [li["titulo"] for li in acoes.lista.linhas] == ["Oxidação nas sobras"]
+    janela.abrir_pagina(2)
+    acoes.lista.abrir(acoes.lista.linhas[0]["id"])
+    assert janela.paginas.currentWidget() is janela.acao_qml
+    janela.acao.abrirLicao()                                     # D8 → lição já preenchida
+    assert janela.paginas.currentWidget() is janela.licao_qml
+    licao = janela.licao
+    assert licao.campos["titulo"] == "Oxidação nas sobras" and licao.nova
+    assert "o que aprendemos" in licao.pendentes
+    licao.definir("aprendizado", "Inspecionar sobra parada antes de vender.")
+    assert licao.salvar()
+    assert janela.paginas.currentWidget() is janela.acao_qml     # voltou ao D8
+    assert janela.acao.botaoLicao == "Abrir lição aprendida"
+    assert janela.pagina_licoes.lista.contagem == "1 lição"
+    janela.abrir_pagina(3)
+    janela.pagina_licoes.lista.abrir(0)                          # NOVA LIÇÃO
+    assert janela.licao.nova and not janela.licao.salvar()       # falta o título
+    assert "título" in janela.licao.erros
+    janela.licao.voltar()
+    assert janela.paginas.currentWidget() is janela.pagina_licoes
+    janela.close()
+
+
+def test_indicadores_em_qml(app, repo, tmp_path):
+    from gestao_rnc.interface_qml.pagina_indicadores import PaginaIndicadoresQml
+
+    _rnc(repo)
+    _rnc(repo)
+    _rnc(repo, "DIM-01", dia=datetime.date(2026, 10, 2))
+    janela = JanelaQml(repo, tmp_path)
+    pagina = janela.pagina_indicadores
+    assert isinstance(pagina, PaginaIndicadoresQml)
+    pagina.hoje = HOJE
+    pagina.atualizar()
+    ind = pagina.indicadores
+    assert ind.contagem == "3 de 3 RNCs"
+    assert ind.cartoes[0]["valor"] == "3"
+    assert [b["nome"] for b in ind.pareto] == ["SUP-01 Oxidação", "DIM-01 Espessura"]
+    assert ind.pareto[0]["destaque"] and ind.pareto[-1]["acumulado"] == 100
+    assert len(ind.meses) == 12 and ind.meses[-1]["quantidade"] == 2
+    ind.escolherPeriodo(0)                      # últimos 30 dias: a de outubro sai
+    assert ind.contagem == "2 de 3 RNCs"
+    pagina.exportar(tmp_path / "bi")
+    assert (tmp_path / "bi" / "rncs.csv").is_file() and not ind.exportadoErro
+
+
+def test_lixeira_em_qml(app, repo, tmp_path):
+    from gestao_rnc.interface_qml.pagina_lixeira import PaginaLixeiraQml
+
+    a = _rnc(repo)
+    b = _rnc(repo, "DIM-01")
+    repo.excluir_rnc(a.id, "qualidade1")
+    repo.excluir_rnc(b.id, "qualidade1")
+    janela = JanelaQml(repo, tmp_path)
+    pagina = janela.pagina_lixeira
+    assert isinstance(pagina, PaginaLixeiraQml)
+    lix = pagina.lixeira
+    assert len(lix.linhas) == 2 and lix.linhas[0]["quem"] == "qualidade1"
+    numero = lix.linhas[0]["numero"]
+    lix.restaurar(0)
+    assert [r.numero for r in repo.listar_rncs()] == [numero]
+    pagina.apagar(lix.linhas[0], confirmar=False)
+    assert lix.linhas == [] and repo.listar_rncs(lixeira=True) == []
+    pagina.definir_modo(False)
+    assert not lix.podeEditar
+
+
+def test_duas_pessoas_na_mesma_rnc(app, repo, tmp_path, monkeypatch):
+    """Sem trava do programa inteiro: só pergunta quando duas pessoas salvam a MESMA RNC."""
+    from gestao_rnc.dados.repositorio import ConflitoDeEdicao
+    from gestao_rnc.interface_qml import conflito
+
+    rnc = _rnc(repo)
+    outra = _rnc(repo, "DIM-01")
+    janela = JanelaQml(repo, tmp_path, identidade=("qualidade1", "PC-1"))
+    assert repo.usuario == "qualidade1 - PC-1" and janela._pode_editar
+    # Outra pessoa (outro PC) salva a mesma RNC enquanto ela está aberta aqui.
+    dela = repo.obter_rnc(rnc.id)
+    dela.lote = "MG-1"
+    repo.usuario = "qualidade2 - PC-2"
+    repo.alterar_rnc(dela)
+    repo.usuario = "qualidade1 - PC-1"
+    with pytest.raises(ConflitoDeEdicao) as erro:
+        repo.alterar_rnc(rnc)
+    assert erro.value.alterado_por == "qualidade2 - PC-2"
+    # RNC diferente: salva sem perguntar nada.
+    outra.lote = "MG-2"
+    repo.alterar_rnc(outra)
+    # Na ficha: "Voltar" não grava; "Ver" mostra o que foi salvo; "por cima" grava o meu.
+    escolhas = []
+    monkeypatch.setattr(conflito, "perguntar", lambda *_: escolhas.pop(0))
+    janela.abrir_ficha(rnc)
+    janela.ficha.definir("lote", "MG-MEU")
+    escolhas[:] = [""]
+    assert not janela.ficha.salvar()
+    assert repo.obter_rnc(rnc.id).lote == "MG-1"
+    escolhas[:] = ["por_cima"]
+    assert janela.ficha.salvar()
+    assert repo.obter_rnc(rnc.id).lote == "MG-MEU"
+    assert repo.obter_rnc(rnc.id).alterado_por == "qualidade1 - PC-1"
