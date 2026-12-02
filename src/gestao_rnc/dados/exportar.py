@@ -60,6 +60,7 @@ def exportar_power_bi(repo: Repositorio, pasta: Path) -> list[Path]:
             _numero(r.aprovada_kg), _numero(r.reprovada_kg),
             r.nf, r.of,
             " / ".join(numero for _id, numero in ligacoes.get(r.id, [])),
+            r.aprov_seguida or "", r.aprov_nova_rncp or "", r.aprov_produto or "",
         ])
     linhas_devolucao = []
     for d in repo.listar_devolucoes():
@@ -69,7 +70,7 @@ def exportar_power_bi(repo: Repositorio, pasta: Path) -> list[Path]:
             d.cliente, d.operacao or "", d.produto, d.lote, _numero(d.quantidade_kg),
             d.motivo or "", nomes_defeito.get(d.motivo, ""),
             familia(d.motivo) if d.motivo else "", d.origem or "", d.nf_cliente,
-            _numero(liquido), d.disposicao_diretoria, d.autorizado_por,
+            _numero(liquido), d.disposicao_diretoria, d.autorizado_por, d.motivo_tipo or "",
         ])
     linhas_acao = []
     for a in acoes:
@@ -90,11 +91,13 @@ def exportar_power_bi(repo: Repositorio, pasta: Path) -> list[Path]:
         "RNC", "Chegada", "Mês", "Cliente/fornecedor", "Operação", "Produto", "Lote MG",
         "Quantidade (kg)", "Código do defeito", "Defeito", "Família", "Origem", "Detectado por",
         "Escape (cliente achou)", "Disposição", "Aprovada (kg)", "Reprovada (kg)",
-        "NF", "OF", "Ação corretiva"], linhas_rnc)
+        "NF", "OF", "Ação corretiva", "Disposição seguida (retrabalho)",
+        "Nova RNCP (retrabalho)", "Produto aprovado (retrabalho)"], linhas_rnc)
     _gravar(caminhos[1], [
         "RRDM", "Recebida em", "Mês", "Cliente/fornecedor", "Operação", "Produto", "Lote MG",
         "Quantidade (kg)", "Código do motivo", "Motivo", "Família", "Origem", "NF do cliente",
-        "Líquido pesado (kg)", "Disposição da diretoria", "Autorizado por"], linhas_devolucao)
+        "Líquido pesado (kg)", "Disposição da diretoria", "Autorizado por", "Tipo do motivo"],
+        linhas_devolucao)
     _gravar(caminhos[2], [
         "AC", "Título", "Aberta em", "Situação", "Encerrada em", "Dias até encerrar",
         "Verificar eficácia em", "Resultado da eficácia", "Causa (ocorrência)",
