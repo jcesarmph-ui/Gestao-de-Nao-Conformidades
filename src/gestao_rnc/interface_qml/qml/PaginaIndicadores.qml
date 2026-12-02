@@ -83,13 +83,13 @@ ColumnLayout {
                Layout.leftMargin: 10 }
         Item { Layout.fillWidth: true }
         Botao {
-            texto: "Exportar para o Power BI"; cor: pagina.cor
+            texto: "Abrir no Power BI"; icone: "refresh"; cor: pagina.cor
             onClicado: indicadores.exportar()
             HoverHandler { id: mouseExportar }
             ToolTip.visible: mouseExportar.hovered
             ToolTip.delay: 400
-            ToolTip.text: "Grava as tabelas de RNCs, devoluções e ações corretivas (CSV) numa pasta, para "
-                          + "abrir no Power BI (Obter dados → Texto/CSV) ou no Excel."
+            ToolTip.text: "Grava os dados de agora (RNCs, RRDMs e ações corretivas) na pasta "
+                          + "powerbi e abre o painel do Power BI."
         }
     }
     Text {

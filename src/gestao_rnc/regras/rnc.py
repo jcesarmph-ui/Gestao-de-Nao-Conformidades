@@ -101,8 +101,9 @@ def pendencias(rnc: Rnc) -> list[str]:
     """O que é bom preencher mas não impede salvar (aviso amarelo "Falta preencher: ...")."""
     faltam = []
     for nome, valor in (("cliente / fornecedor", rnc.cliente.strip()), ("defeito", rnc.defeito),
-                        ("origem", rnc.origem), ("detectado por", rnc.detectado_por), ("tipo de operação", rnc.operacao),
-                        ("quantidade", rnc.quantidade_kg), ("disposição", rnc.disposicao)):
+                        ("origem", rnc.origem), ("detectado por", rnc.detectado_por),
+                        ("tipo de operação", rnc.operacao), ("quantidade", rnc.quantidade_kg),
+                        ("disposição", rnc.disposicao)):
         if valor is None or valor == "":
             faltam.append(nome)
     return faltam

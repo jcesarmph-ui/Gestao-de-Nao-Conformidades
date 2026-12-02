@@ -159,3 +159,28 @@ def test_calendario_escreve_a_data_ao_clicar_no_dia(app, repo, tmp_path):
     QTest.qWait(100)
     assert janela.ficha.valores["chegada"].startswith("16/12/2026")
     janela.close()
+
+
+def test_um_clique_grava_os_dados_e_abre_o_power_bi(app, repo, tmp_path):
+    janela = JanelaQml(repo, tmp_path)
+    pagina = janela.painel_qml
+    abertos = []
+    pagina.abrir_arquivo = abertos.append
+    repo.incluir_rnc(_rnc())
+    janela.atualizar_dados()
+    # sem o painel (.pbix): grava os CSV e abre a pasta para a pessoa colocar o arquivo
+    assert pagina.abrir_no_power_bi()
+    assert (tmp_path / "powerbi" / "rncs.csv").is_file()
+    assert abertos == [str(tmp_path / "powerbi")]
+    assert "Coloque nela" in pagina.indicadores.exportado
+    # com o painel na pasta: abre o .pbix
+    (tmp_path / "powerbi" / "Indicadores RNC.pbix").write_bytes(b"x")
+    assert pagina.abrir_no_power_bi()
+    assert abertos[-1].endswith("Indicadores RNC.pbix")
+    assert "Atualizar" in pagina.indicadores.exportado
+    # Power BI não instalado: os dados continuam gravados e o aviso fica em vermelho
+    def sem_power_bi(_):
+        raise OSError("sem programa associado")
+    pagina.abrir_arquivo = sem_power_bi
+    assert not pagina.abrir_no_power_bi() and pagina.indicadores.exportadoErro
+    janela.close()

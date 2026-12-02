@@ -6,6 +6,7 @@ marca dos 80%), RNCs por mês e os três rankings. Os números vêm das mesmas r
 """
 
 import datetime
+import os
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
@@ -166,7 +167,8 @@ class Indicadores(QObject):
 
     @Slot()
     def exportar(self) -> None:
-        self.pagina.exportar()
+        """Botão do Painel: grava os dados de agora e abre o painel do Power BI."""
+        self.pagina.abrir_no_power_bi()
 
     def avisar_exportacao(self, texto: str, erro: bool) -> None:
         self._exportado, self._exportado_erro = texto, erro
@@ -250,6 +252,8 @@ class PaginaIndicadoresQml(QQuickWidget):
         self.todas: list = []
         self.todas_devolucoes: list = []
         self.acoes: dict = {}
+        self.pasta_power_bi = ponte.pasta_dados / "powerbi"   # CSV + o painel (.pbix)
+        self.abrir_arquivo = os.startfile                     # nos testes é trocado
         self.ao_abrir_rnc = None    # a janela abre a ficha como página (mesma janela)
         self.ao_abrir_rrdm = None
         self.pasta_exportada: Path | None = None
@@ -309,20 +313,56 @@ class PaginaIndicadoresQml(QQuickWidget):
     def definir_modo(self, pode_editar: bool) -> None:
         """Exportar não muda o banco: vale também no modo consulta."""
 
-    def exportar(self, pasta: Path | None = None) -> None:
+    def painel_pbix(self) -> Path | None:
+        """O painel do Power BI (.pbix) que fica na pasta `powerbi` ao lado do banco."""
+        arquivos = sorted(self.pasta_power_bi.glob("*.pbix")) if self.pasta_power_bi.is_dir() \
+            else []
+        return arquivos[0] if arquivos else None
+
+    def abrir_no_power_bi(self) -> bool:
+        """Um clique: grava os dados de agora na pasta `powerbi` e abre o painel do Power BI.
+
+        O Power BI Desktop não atualiza sozinho ao abrir: se os números parecerem antigos, é só
+        clicar em "Atualizar" (Página Inicial). Sem o painel (.pbix) na pasta, o programa abre a
+        pasta no Windows para a pessoa colocar o arquivo lá.
+        """
+        if not self.exportar(self.pasta_power_bi, avisar=False):
+            return False
+        painel = self.painel_pbix()
+        info = self.indicadores.avisar_exportacao
+        try:
+            if painel is None:
+                self.abrir_arquivo(str(self.pasta_power_bi))
+                info("Dados gravados na pasta do Power BI, que foi aberta. Coloque nela o "
+                     f"arquivo do painel (.pbix): da próxima vez ele abre sozinho.\n"
+                     f"{self.pasta_power_bi}", False)
+            else:
+                self.abrir_arquivo(str(painel))
+                info(f"Dados de agora gravados e {painel.name} aberto no Power BI. Se os "
+                     "números parecerem antigos, clique em Atualizar (Página Inicial).", False)
+        except OSError as erro:
+            info(f"Os dados foram gravados, mas não deu para abrir o Power BI: {erro}. "
+                 "Ele está instalado neste computador?", True)
+            return False
+        return True
+
+    def exportar(self, pasta: Path | None = None, avisar: bool = True) -> bool:
         if pasta is None:
             escolhida = QFileDialog.getExistingDirectory(
                 self, "Pasta para os arquivos do Power BI", str(self.pasta_exportada or ""))
             if not escolhida:
-                return
+                return False
             pasta = Path(escolhida)
         try:
             exportar_power_bi(self.repo, pasta)
         except OSError as erro:
             self.indicadores.avisar_exportacao(f"Não deu para gravar em {pasta}: {erro}", True)
-            return
+            return False
         self.pasta_exportada = pasta
+        if not avisar:
+            return True
         self.indicadores.avisar_exportacao(
             f"Exportado em {pasta}: rncs.csv, devolucoes.csv, acoes_corretivas.csv e "
             "acao_rnc.csv. No Power BI: Obter dados → Texto/CSV. Exportar de novo substitui os "
             "arquivos e o Power BI atualiza com o botão Atualizar.", False)
+        return True
