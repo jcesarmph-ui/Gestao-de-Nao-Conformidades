@@ -14,17 +14,6 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: BarraRolagem {}
 
-    // "Responsável" e "Data" lado a lado (Análise, Diretoria e Faturamento).
-    component ResponsavelEData: RowLayout {
-        property string prefixo
-        spacing: 10
-        Campo { chave: prefixo + "_resp"; dica: "Nome"; Layout.fillWidth: true
-                Layout.preferredWidth: 3 }
-        Text { text: "Data"; color: cor.dica; font.pixelSize: 15 }
-        CampoData { chave: prefixo + "_data"; formato: "dd/mm/aaaa"; Layout.fillWidth: true
-                    Layout.preferredWidth: 2 }
-    }
-
     ColumnLayout {
         id: coluna
         width: pagina.width - 12
@@ -96,7 +85,10 @@ Flickable {
                 Rotulo { text: "Origem" }
                 Lista { chave: "origem"; Layout.fillWidth: true }
                 Rotulo { text: "Motivo" }
-                Lista { chave: "motivo"; Layout.fillWidth: true }
+                ListaComNovo { chave: "motivo"; tipo: "defeito"; Layout.fillWidth: true }
+                Rotulo { text: "Tipo do motivo" }
+                Escolha { chave: "motivo_tipo"
+                          opcoes: [["Qualidade", "Qualidade"], ["Venda", "Venda"]] }
             }
             Cartao {
                 titulo: "Material"
@@ -109,10 +101,6 @@ Flickable {
                 Rotulo { text: "Lote MG" }
                 Campo { chave: "lote"; dica: "Ex.: MG-20123"; ajuda: ficha.dicas.lote
                         Layout.fillWidth: true }
-                Rotulo { text: "Descrição"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
-                         Layout.topMargin: 11 }
-                Campo { chave: "descricao"; multilinha: true
-                        dica: "O que foi visto, em poucas palavras"; Layout.fillWidth: true }
                 Rotulo { text: "PDF digitalizado" }
                 RowLayout {
                     Layout.fillWidth: true

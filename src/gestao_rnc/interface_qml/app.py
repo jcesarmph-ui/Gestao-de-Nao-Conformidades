@@ -34,6 +34,7 @@ from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_atual
 from gestao_rnc.interface.janela import LARGURA_MENU, JanelaPrincipal
 from gestao_rnc.interface.preferencias import ler_tema
 from gestao_rnc.interface.recursos import ocultar_pasta, recurso
+from gestao_rnc.interface_qml.codigos import Codigos
 from gestao_rnc.interface_qml.ficha_acao import FichaAcao
 from gestao_rnc.interface_qml.ficha_devolucao import FichaDevolucao
 from gestao_rnc.interface_qml.ficha_licao import FichaLicao
@@ -73,16 +74,24 @@ class JanelaQml(JanelaPrincipal):
         super().__init__(*args, **kwargs)
         self.setStyleSheet(self._estilo_qml())
         # Ficha da RNC: página da própria janela (fora do menu), aberta pela lista.
+        self.codigos = Codigos(self.repo)   # códigos de defeito/disposição criados pela tela
         self.ficha = FichaRnc(self.repo, self)
         self.ficha.terminou.connect(self._ficha_terminou)
-        self.ficha_qml = self._quadro_qml("FichaRnc.qml", {"ficha": self.ficha})
+        self.ficha_qml = self._quadro_qml("FichaRnc.qml", {"ficha": self.ficha,
+                                                           "codigos": self.codigos})
         self.ficha_qml.setMinimumHeight(760)
         self.paginas.addWidget(self.ficha_qml)
         self.pagina_rncs.ao_abrir = self.abrir_ficha
+        self.painel_qml.ao_abrir_rnc = self.abrir_ficha       # clique na lista do Painel
+        self.painel_qml.ao_abrir_rrdm = self.abrir_devolucao
         # Devolução (RRDM): registro próprio, aberto pela lista de Devoluções.
         self.devolucao = FichaDevolucao(self.repo, self)
         self.devolucao.terminou.connect(self._devolucao_terminou)
-        self.devolucao_qml = self._quadro_qml("FichaDevolucao.qml", {"ficha": self.devolucao})
+        self.devolucao_qml = self._quadro_qml("FichaDevolucao.qml", {
+            "ficha": self.devolucao, "codigos": self.codigos})
+        # Código novo criado numa ficha aparece também na outra.
+        self.codigos.mudou.connect(self.ficha.opcoesMudaram)
+        self.codigos.mudou.connect(self.devolucao.opcoesMudaram)
         self.devolucao_qml.setMinimumHeight(760)
         self.paginas.addWidget(self.devolucao_qml)
         self.pagina_devolucoes.ao_abrir = self.abrir_devolucao
@@ -93,6 +102,7 @@ class JanelaQml(JanelaPrincipal):
         self.acao_qml.setMinimumHeight(760)
         self.paginas.addWidget(self.acao_qml)
         self.volta_da_acao: QWidget | None = None
+        self.volta_da_ficha: QWidget | None = None
         self.ficha.ao_abrir_acao = self.abrir_acao
         self.pagina_acoes.ao_abrir = lambda acao: self.abrir_acao(acao, None, self._pode_editar)
         # Lição aprendida: página aberta pela lista de lições ou pelo D8 da ação.
@@ -158,7 +168,7 @@ class JanelaQml(JanelaPrincipal):
         return PaginaLicoesQml(self.repo, self._ponte())
 
     def _criar_pagina_indicadores(self) -> QWidget:
-        return PaginaIndicadoresQml(self.repo, self._ponte())
+        return self.painel_qml    # o Painel e os Indicadores são a mesma página
 
     def _envolver_paginas(self, paginas: QWidget) -> QWidget:
         """O PALCO: painel grande com cor própria em volta das páginas, sobre o fundo em degradê
@@ -193,7 +203,7 @@ class JanelaQml(JanelaPrincipal):
     def _pagina_painel(self) -> QWidget:
         self.valores_painel = {nome: QLabel() for nome in
                                ("RNCs abertas", "Eficácia a verificar", "Reincidência sem ação")}
-        self.painel_qml = self._quadro_qml("PaginaPainel.qml")
+        self.painel_qml = PaginaIndicadoresQml(self.repo, self._ponte())
         self.painel_qml.setMinimumHeight(760)
         return self.painel_qml
 
@@ -206,28 +216,42 @@ class JanelaQml(JanelaPrincipal):
             return
         self.paginas.setCurrentIndex(numero)
         self._ponte().marcar_pagina(numero)
+        if numero == 0:
+            self.atualizar_dados()   # o Painel mostra sempre o que acabou de ser salvo
 
     # --- Ficha da RNC (página) ----------------------------------------------------------------
 
+    def _lembrar_origem(self, lista: QWidget) -> None:
+        """"Voltar" leva de volta à página de onde a ficha foi aberta (lista ou Painel)."""
+        atual = self.paginas.currentWidget()
+        self.volta_da_ficha = atual if atual is self.painel_qml else lista
+
+    def _voltar_da_ficha(self, lista: QWidget, numero_da_lista: int) -> None:
+        destino = self.volta_da_ficha if self.volta_da_ficha is self.painel_qml else lista
+        self.paginas.setCurrentWidget(destino)
+        self._ponte().marcar_pagina(0 if destino is self.painel_qml else numero_da_lista)
+
     def abrir_ficha(self, rnc) -> None:
+        self._lembrar_origem(self.pagina_rncs)
         self.ficha.abrir(rnc, pode_editar=self._pode_editar)
         self.paginas.setCurrentWidget(self.ficha_qml)
-        self._ponte().marcar_pagina(1)
+        self._ponte().marcar_pagina(0 if self.volta_da_ficha is self.painel_qml else 1)
         self.ficha_qml.setFocus()
 
     def _ficha_terminou(self, gravou: bool) -> None:
-        self.paginas.setCurrentWidget(self.pagina_rncs)
+        self._voltar_da_ficha(self.pagina_rncs, 1)
         if gravou:
             self.atualizar_dados()
 
     def abrir_devolucao(self, devolucao) -> None:
+        self._lembrar_origem(self.pagina_devolucoes)
         self.devolucao.abrir(devolucao, pode_editar=self._pode_editar)
         self.paginas.setCurrentWidget(self.devolucao_qml)
-        self._ponte().marcar_pagina(2)
+        self._ponte().marcar_pagina(0 if self.volta_da_ficha is self.painel_qml else 2)
         self.devolucao_qml.setFocus()
 
     def _devolucao_terminou(self, gravou: bool) -> None:
-        self.paginas.setCurrentWidget(self.pagina_devolucoes)
+        self._voltar_da_ficha(self.pagina_devolucoes, 2)
         if gravou:
             self.atualizar_dados()
 
@@ -294,9 +318,7 @@ class JanelaQml(JanelaPrincipal):
     def _quadros(self) -> list[QQuickWidget]:
         return [self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml,
                 self.devolucao_qml, self.acao_qml, self.licao_qml, self.pagina_devolucoes,
-                self.pagina_acoes,
-                self.pagina_licoes, self.pagina_indicadores,
-                self.pagina_lixeira]
+                self.pagina_acoes, self.pagina_licoes, self.pagina_lixeira]
 
     def encerrar(self) -> None:
         """Desmonta as telas QML na ordem certa ao fechar o programa."""

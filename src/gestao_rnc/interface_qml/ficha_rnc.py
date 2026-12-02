@@ -57,9 +57,23 @@ DICAS = {
     "acao": "Ação corretiva (8D): descobrir a causa raiz e impedir que o problema volte.",
 }
 TEXTOS = ("chegada", "nf", "of", "cliente", "produto", "lote", "quantidade", "descricao",
-          "aprovada", "reprovada")
+          "aprovada", "reprovada", "detectado_resp", "info_visuais", "analise_resp",
+          "disposicao_desc", "orientacao", "orientacao_resp", "aprov_resp")
+DATAS = (("detectado_data", "Data do detector"), ("analise_data", "Data da análise"),
+         ("orientacao_data", "Data da orientação"), ("aprov_data", "Data da aprovação"))
+ESCOLHAS = ("aprov_seguida", "aprov_nova", "aprov_produto")   # sim / nao (/ na) ou None
 LISTAS = ("operacao", "detectado", "origem", "defeito", "disposicao")
 CAIXAS = ("parado",)
+
+
+def _dia_para_tela(dia: datetime.date | None) -> str:
+    return dia.strftime("%d/%m/%Y") if dia else ""
+
+
+def _dia_do_texto(texto: str) -> datetime.date | None:
+    """dd/mm/aaaa → data; vazio → None; inválido → ValueError."""
+    texto = (texto or "").strip()
+    return datetime.datetime.strptime(texto, "%d/%m/%Y").date() if texto else None
 
 
 def _opcoes(valores: list[str]) -> list[dict]:
@@ -70,6 +84,7 @@ class FichaRnc(QObject):
     carregou = Signal()       # outra RNC aberta: os campos releem os valores
     mudou = Signal()          # avisos, erros, botões
     terminou = Signal(bool)   # fechou a ficha (True = gravou algo)
+    opcoesMudaram = Signal()  # noqa: N815 — código de defeito ou disposição novo
 
     def __init__(self, repo: Repositorio, janela: QWidget | None = None) -> None:
         super().__init__()
@@ -117,6 +132,20 @@ class FichaRnc(QObject):
             "disposicao": r.disposicao if r else None,
             "aprovada": kg_para_tela(r.aprovada_kg) if r else "",
             "reprovada": kg_para_tela(r.reprovada_kg) if r else "",
+            "detectado_resp": r.detectado_nome if r else "",
+            "detectado_data": _dia_para_tela(r.detectado_data if r else None),
+            "info_visuais": r.info_visuais if r else "",
+            "analise_resp": r.analise_responsavel if r else "",
+            "analise_data": _dia_para_tela(r.analise_data if r else None),
+            "disposicao_desc": r.disposicao_descricao if r else "",
+            "orientacao": r.orientacao_retrabalho if r else "",
+            "orientacao_resp": r.orientacao_responsavel if r else "",
+            "orientacao_data": _dia_para_tela(r.orientacao_data if r else None),
+            "aprov_seguida": r.aprov_seguida if r else None,
+            "aprov_nova": r.aprov_nova_rncp if r else None,
+            "aprov_produto": r.aprov_produto if r else None,
+            "aprov_resp": r.aprov_responsavel if r else "",
+            "aprov_data": _dia_para_tela(r.aprov_data if r else None),
         }
         self.carregou.emit()
         self.mudou.emit()
@@ -148,7 +177,7 @@ class FichaRnc(QObject):
     def dicas(self) -> dict:
         return DICAS
 
-    @Property("QVariantMap", constant=True)
+    @Property("QVariantMap", notify=opcoesMudaram)
     def opcoes(self) -> dict:
         return {"operacao": _opcoes(OPERACOES), "detectado": _opcoes(DETECTADO_POR),
                 "origem": _opcoes(ORIGENS), "disposicao": _opcoes(DISPOSICOES),
@@ -224,7 +253,7 @@ class FichaRnc(QObject):
     def definir(self, campo: str, valor) -> None:
         if not self.pode_editar or self.valores.get(campo) == valor:
             return
-        if campo in LISTAS and valor == "":
+        if (campo in LISTAS or campo in ESCOLHAS) and valor == "":
             valor = None
         self.valores[campo] = valor
         self.alterado = True
@@ -359,6 +388,13 @@ class FichaRnc(QObject):
         chegada = data_hora_do_texto(v["chegada"])
         if chegada is None and v["chegada"].strip():
             erros.append("Data da chegada inválida: use dd/mm/aaaa hh:mm.")
+        dias = {}
+        for chave, nome in DATAS:
+            try:
+                dias[chave] = _dia_do_texto(v[chave])
+            except ValueError:
+                dias[chave] = None
+                erros.append(f"{nome} inválida: use dd/mm/aaaa.")
         partes = separar(v["numero"])
         numero = formatar(*partes) if partes else v["numero"].strip()
         if partes and self.repo.numero_em_uso(numero, self.rnc.id if self.rnc else None):
@@ -371,6 +407,13 @@ class FichaRnc(QObject):
             quantidade_kg=kg["quantidade"], descricao=v["descricao"],
             disposicao=v["disposicao"], aprovada_kg=kg["aprovada"],
             reprovada_kg=kg["reprovada"], nf=v["nf"], of=v["of"],
+            detectado_nome=v["detectado_resp"], detectado_data=dias["detectado_data"],
+            info_visuais=v["info_visuais"], analise_responsavel=v["analise_resp"],
+            analise_data=dias["analise_data"], disposicao_descricao=v["disposicao_desc"],
+            orientacao_retrabalho=v["orientacao"], orientacao_responsavel=v["orientacao_resp"],
+            orientacao_data=dias["orientacao_data"], aprov_seguida=v["aprov_seguida"],
+            aprov_nova_rncp=v["aprov_nova"], aprov_produto=v["aprov_produto"],
+            aprov_responsavel=v["aprov_resp"], aprov_data=dias["aprov_data"],
             pdf=base.pdf if base else None,
             lancado_por=base.lancado_por if base else getpass.getuser(),
             criado_em=base.criado_em if base else None, id=base.id if base else None,
@@ -399,9 +442,7 @@ class FichaRnc(QObject):
         if not self.pode_editar:
             return False
         rnc, erros = self.ler()
-        data_digitada = bool(self.valores["chegada"].strip())
-        erros += [e for e in conferir(rnc)
-                  if not (data_digitada and e.startswith("Falta a data"))]
+        erros += conferir(rnc)
         if erros:
             self._mostrar_erros(erros)
             return False

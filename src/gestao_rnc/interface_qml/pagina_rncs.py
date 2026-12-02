@@ -294,8 +294,8 @@ class PaginaDevolucoesQml(PaginaListaQml):
     BOTAO_NOVO = "NOVA RRDM"
     DICA = ("RRDM = Registro de Recebimento de Devolução de Materiais. É um registro à parte da "
             "RNC (RNCP), com numeração própria.")
-    VAZIO = "Nenhuma devolução ainda. Clique em NOVA RRDM para lançar a primeira."
-    NOMES = ("devolução", "devoluções")
+    VAZIO = "Nenhuma RRDM ainda. Clique em NOVA RRDM para lançar a primeira."
+    NOMES = ("RRDM", "RRDMs")
 
     @property
     def devolucoes(self) -> list[Devolucao]:

@@ -10,6 +10,8 @@ Item {
     property var barras: []
     property bool pareto: false
     property string vazio: ""
+    property bool clicavel: false       // clicar numa barra avisa (ex.: filtrar a lista)
+    signal clicouBarra(string nome)
 
     readonly property real margemDireita: pareto ? 44 : 6
     readonly property real alturaRotulo: 46
@@ -55,7 +57,10 @@ Item {
                 radius: Math.min(10, width / 3)
                 color: modelData.destaque ? cor.numero : cor.dica
                 opacity: modelData.destaque ? 1 : 0.55
-                HoverHandler { id: mouse }
+                HoverHandler { id: mouse; cursorShape: grafico.clicavel ? Qt.PointingHandCursor
+                                                                        : Qt.ArrowCursor }
+                TapHandler { enabled: grafico.clicavel
+                             onTapped: grafico.clicouBarra(modelData.nome) }
                 ToolTip.visible: mouse.hovered
                 ToolTip.delay: 300
                 ToolTip.text: modelData.nome + ": " + modelData.quantidade

@@ -99,7 +99,8 @@ class JanelaPrincipal(QMainWindow):
         self.paginas.addWidget(self.pagina_devolucoes)
         self.paginas.addWidget(self.pagina_acoes)
         self.paginas.addWidget(self.pagina_licoes)
-        self.paginas.addWidget(self.pagina_indicadores)
+        if self.pagina_indicadores is not self.paginas.widget(0):   # QML: Painel = Indicadores
+            self.paginas.addWidget(self.pagina_indicadores)
         self.paginas.addWidget(self.pagina_lixeira)
         for pagina in (self.pagina_rncs, self.pagina_devolucoes, self.pagina_acoes,
                        self.pagina_licoes, self.pagina_indicadores, self.pagina_lixeira):

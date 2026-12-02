@@ -46,12 +46,17 @@ def test_numero_continua_o_papel_e_recomeca_no_ano_novo():
 
 # ---------------------------------------------------------------- conferência
 
-def test_so_data_e_cliente_sao_obrigatorios():
+def test_nada_e_obrigatorio():
     assert conferir(rnc(defeito=None, origem=None, detectado_por=None, operacao=None,
                         quantidade_kg=None, disposicao=None)) == []
-    erros = conferir(rnc(cliente="  ", chegada=None))
-    assert erros == ["Falta o cliente / fornecedor.",
-                     "Falta a data e hora da chegada (dd/mm/aaaa hh:mm)."]
+    assert conferir(rnc(cliente="  ", chegada=None)) == []   # só vira aviso amarelo
+    assert pendencias(rnc(cliente="  ")) == ["cliente / fornecedor"]
+
+
+def test_aprovacao_aceita_so_as_respostas_certas():
+    assert conferir(rnc(aprov_seguida="sim", aprov_nova_rncp="nao", aprov_produto="na")) == []
+    assert conferir(rnc(aprov_produto="talvez")) == ["Produto aprovado?: resposta desconhecida."]
+    assert conferir(rnc(aprov_nova_rncp="na")) == ["Nova RNCP?: resposta desconhecida."]
 
 
 def test_falta_preencher_vira_so_aviso():
@@ -104,7 +109,7 @@ def test_incluir_alterar_e_listar(repo):
 
 def test_gravar_com_erro_e_recusado(repo):
     with pytest.raises(ErroDeValidacao):
-        repo.incluir_rnc(rnc(cliente=""))
+        repo.incluir_rnc(rnc(numero="abc"))
     repo.modo_consulta = True
     with pytest.raises(ErroDeValidacao):
         repo.incluir_rnc(rnc())

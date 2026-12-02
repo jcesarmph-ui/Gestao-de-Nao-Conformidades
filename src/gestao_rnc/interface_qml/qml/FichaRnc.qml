@@ -1,6 +1,6 @@
 // Ficha da RNC (página dentro da janela). Em cima: voltar, número, Lixeira e SALVAR. Embaixo,
-// quatro cartões em duas faixas (mesma altura e largura em cada faixa): Identificação | Material
-// e Problema | Decisão. Erros em vermelho e o que falta em amarelo, entre as faixas e os botões.
+// seis cartões em três faixas (mesma altura e largura em cada faixa): Identificação | Material,
+// Problema | Decisão e Aprovação após retrabalho | Ação corretiva e PDF. Erros em vermelho e o que falta em amarelo, entre as faixas e os botões.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -132,14 +132,23 @@ Flickable {
 
                 Rotulo { text: "Detectado por" }
                 Lista { chave: "detectado"; ajuda: ficha.dicas.detectado; Layout.fillWidth: true }
+                Rotulo { text: "Nome do detector" }
+                ResponsavelEData { chaveNome: "detectado_resp"; chaveData: "detectado_data"
+                                   dicaNome: "Quem achou o problema"; Layout.fillWidth: true }
                 Rotulo { text: "Origem" }
                 Lista { chave: "origem"; ajuda: ficha.dicas.origem; Layout.fillWidth: true }
                 Rotulo { text: "Defeito" }
-                Lista { chave: "defeito"; Layout.fillWidth: true }
+                ListaComNovo { chave: "defeito"; tipo: "defeito"; Layout.fillWidth: true }
                 Rotulo { text: "Descrição"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
                          Layout.topMargin: 11 }
                 Campo { chave: "descricao"; multilinha: true
                         dica: "O que foi visto, em poucas palavras"; Layout.fillWidth: true }
+                Rotulo { text: "Informações visuais"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                         Layout.topMargin: 11 }
+                Campo { chave: "info_visuais"; multilinha: true
+                        dica: "Aspecto, local da peça, fotos tiradas…"; Layout.fillWidth: true }
+                Rotulo { text: "Responsável pela análise" }
+                ResponsavelEData { prefixo: "analise"; Layout.fillWidth: true }
                 Item { width: 1; height: 1; visible: ficha.licoes !== "" }
                 Botao {
                     visible: ficha.licoes !== ""
@@ -154,12 +163,52 @@ Flickable {
                 Layout.preferredWidth: 1
 
                 Rotulo { text: "Disposição" }
-                Lista { chave: "disposicao"; ajuda: ficha.dicas.disposicao
-                        Layout.fillWidth: true }
+                ListaComNovo { chave: "disposicao"; tipo: "disposicao"
+                               ajuda: ficha.dicas.disposicao; Layout.fillWidth: true }
+                Rotulo { text: "Descrição da disposição"
+                         Layout.alignment: Qt.AlignRight | Qt.AlignTop; Layout.topMargin: 11 }
+                Campo { chave: "disposicao_desc"; multilinha: true
+                        dica: "O que foi decidido fazer com o material"; Layout.fillWidth: true }
+                Rotulo { text: "Orientação para retrabalho"
+                         Layout.alignment: Qt.AlignRight | Qt.AlignTop; Layout.topMargin: 11 }
+                Campo { chave: "orientacao"; multilinha: true
+                        dica: "Como o retrabalho deve ser feito"; Layout.fillWidth: true }
+                Rotulo { text: "Responsável pela orientação" }
+                ResponsavelEData { chaveNome: "orientacao_resp"; chaveData: "orientacao_data"
+                                   Layout.fillWidth: true }
                 Rotulo { text: "Quantidade aprovada (kg)" }
                 Campo { chave: "aprovada"; dica: "kg"; Layout.fillWidth: true }
                 Rotulo { text: "Quantidade reprovada (kg)" }
                 Campo { chave: "reprovada"; dica: "kg"; Layout.fillWidth: true }
+            }
+        }
+
+        // Faixa 3: Aprovação após retrabalho | Ação corretiva e PDF.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 16
+            Cartao {
+                titulo: "Aprovação após retrabalho"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+
+                Rotulo { text: "Disposição seguida?" }
+                Escolha { chave: "aprov_seguida" }
+                Rotulo { text: "Nova RNCP?" }
+                Escolha { chave: "aprov_nova" }
+                Rotulo { text: "Produto aprovado?" }
+                Escolha { chave: "aprov_produto"
+                          opcoes: [["sim", "Sim"], ["nao", "Não"], ["na", "N/A"]] }
+                Rotulo { text: "Responsável pela aprovação" }
+                ResponsavelEData { prefixo: "aprov"; Layout.fillWidth: true }
+            }
+            Cartao {
+                titulo: "Ação corretiva e PDF"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+
                 Rotulo { text: "Ação corretiva"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
                          Layout.topMargin: 9 }
                 ColumnLayout {

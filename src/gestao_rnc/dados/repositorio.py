@@ -19,6 +19,13 @@ from gestao_rnc.dados.esquema import conectar, criar_tabelas
 from gestao_rnc.regras.acao_corretiva import NUMERO_INICIAL as AC_INICIAL
 from gestao_rnc.regras.acao_corretiva import SEIS_M, AcaoCorretiva, Tarefa
 from gestao_rnc.regras.acao_corretiva import conferir as conferir_acao
+from gestao_rnc.regras.codigos import (
+    DEFEITOS,
+    DISPOSICOES,
+    FAMILIAS,
+    definir_extras,
+    proximo_codigo,
+)
 from gestao_rnc.regras.devolucao import NUMERO_INICIAL as RRDM_INICIAL
 from gestao_rnc.regras.devolucao import Devolucao, Pesagem
 from gestao_rnc.regras.devolucao import conferir as conferir_devolucao
@@ -120,7 +127,55 @@ class Repositorio:
             criar_tabelas(conexao)
         repositorio = cls(conexao)
         repositorio.pasta_dados = Path(caminho).parent
+        repositorio.carregar_codigos()
         return repositorio
+
+    # -------------------------------------------------------- códigos criados pelo usuário
+
+    def carregar_codigos(self) -> None:
+        """Junta os códigos de defeito e as disposições criados no programa com os de fábrica."""
+        linhas = self._conexao.execute(
+            "SELECT tipo, codigo, nome FROM codigo_extra ORDER BY criado_em, codigo").fetchall()
+        definir_extras([(c, n) for t, c, n in linhas if t == "defeito"],
+                       [c for t, c, _n in linhas if t == "disposicao"])
+
+    @_escrita
+    def criar_defeito(self, sigla: str, nome: str,
+                      agora: datetime.datetime | None = None) -> str:
+        """Cria o próximo código da família (ex.: "SUP" → SUP-06). Nome repetido: recusa."""
+        nome = limpo(nome)
+        if not nome:
+            raise ErroDeValidacao(["Escreva o nome do novo código."])
+        if sigla not in FAMILIAS:
+            raise ErroDeValidacao(["Escolha a família do código."])
+        self.carregar_codigos()     # outro computador pode ter criado um agora há pouco
+        if any(chave(n) == chave(nome) for _c, n in DEFEITOS):
+            raise ErroDeValidacao([f"Já existe um código chamado \"{nome}\"."])
+        with self._conexao:
+            self._conexao.execute("BEGIN IMMEDIATE")
+            codigo = proximo_codigo(sigla)
+            self._conexao.execute(
+                "INSERT INTO codigo_extra (tipo, codigo, nome, criado_em) VALUES "
+                "('defeito', ?, ?, ?)",
+                (codigo, nome, (agora or datetime.datetime.now()).isoformat()))
+        self.carregar_codigos()
+        return codigo
+
+    @_escrita
+    def criar_disposicao(self, nome: str, agora: datetime.datetime | None = None) -> str:
+        nome = limpo(nome)
+        if not nome:
+            raise ErroDeValidacao(["Escreva o nome da nova disposição."])
+        self.carregar_codigos()
+        if any(chave(n) == chave(nome) for n in DISPOSICOES):
+            raise ErroDeValidacao([f"Já existe a disposição \"{nome}\"."])
+        with self._conexao:
+            self._conexao.execute(
+                "INSERT INTO codigo_extra (tipo, codigo, nome, criado_em) VALUES "
+                "('disposicao', ?, ?, ?)",
+                (nome, nome, (agora or datetime.datetime.now()).isoformat()))
+        self.carregar_codigos()
+        return nome
 
     def _marcar_versao(self, tabela: str, objeto, forcar: bool,
                        agora: datetime.datetime) -> None:
@@ -296,20 +351,35 @@ class Repositorio:
     _CAMPOS = ("numero", "chegada", "cliente_parado", "nf", "of", "cliente", "operacao",
                "produto", "lote",
                "quantidade_kg", "detectado_por", "origem", "defeito", "descricao", "disposicao",
-               "aprovada_kg", "reprovada_kg", "teve_devolucao", "pdf", "lancado_por")
+               "aprovada_kg", "reprovada_kg", "teve_devolucao", "pdf", "lancado_por",
+               "detectado_nome", "detectado_data", "info_visuais", "analise_responsavel",
+               "analise_data", "disposicao_descricao", "orientacao_retrabalho",
+               "orientacao_responsavel", "orientacao_data", "aprov_seguida", "aprov_nova_rncp",
+               "aprov_produto", "aprov_responsavel", "aprov_data")
 
     @staticmethod
     def _valores(rnc: Rnc) -> tuple:
+        def dia(valor):
+            return valor.isoformat() if valor else None
         return (rnc.numero, rnc.chegada.isoformat(timespec="minutes"), int(rnc.cliente_parado),
                 rnc.nf.strip(), rnc.of.strip(), limpo(rnc.cliente), rnc.operacao,
                 rnc.produto.strip(), rnc.lote.strip(),
                 rnc.quantidade_kg, rnc.detectado_por, rnc.origem, rnc.defeito,
                 rnc.descricao.strip(), rnc.disposicao, rnc.aprovada_kg, rnc.reprovada_kg,
-                int(rnc.teve_devolucao), rnc.pdf, rnc.lancado_por)
+                int(rnc.teve_devolucao), rnc.pdf, rnc.lancado_por,
+                rnc.detectado_nome.strip(), dia(rnc.detectado_data), rnc.info_visuais.strip(),
+                rnc.analise_responsavel.strip(), dia(rnc.analise_data),
+                rnc.disposicao_descricao.strip(), rnc.orientacao_retrabalho.strip(),
+                rnc.orientacao_responsavel.strip(), dia(rnc.orientacao_data),
+                rnc.aprov_seguida, rnc.aprov_nova_rncp, rnc.aprov_produto,
+                rnc.aprov_responsavel.strip(), dia(rnc.aprov_data))
 
     @staticmethod
     def _rnc(linha: sqlite3.Row) -> Rnc:
         data = datetime.datetime.fromisoformat
+
+        def dia(valor):
+            return datetime.date.fromisoformat(valor[:10]) if valor else None
         return _versao_da_linha(Rnc(
             numero=linha["numero"], chegada=data(linha["chegada"]), cliente=linha["cliente"],
             defeito=linha["defeito"], origem=linha["origem"],
@@ -320,6 +390,19 @@ class Repositorio:
             disposicao=linha["disposicao"], aprovada_kg=linha["aprovada_kg"],
             reprovada_kg=linha["reprovada_kg"], teve_devolucao=bool(linha["teve_devolucao"]),
             pdf=linha["pdf"], lancado_por=linha["lancado_por"] or "",
+            detectado_nome=linha["detectado_nome"] or "",
+            detectado_data=dia(linha["detectado_data"]),
+            info_visuais=linha["info_visuais"] or "",
+            analise_responsavel=linha["analise_responsavel"] or "",
+            analise_data=dia(linha["analise_data"]),
+            disposicao_descricao=linha["disposicao_descricao"] or "",
+            orientacao_retrabalho=linha["orientacao_retrabalho"] or "",
+            orientacao_responsavel=linha["orientacao_responsavel"] or "",
+            orientacao_data=dia(linha["orientacao_data"]),
+            aprov_seguida=linha["aprov_seguida"], aprov_nova_rncp=linha["aprov_nova_rncp"],
+            aprov_produto=linha["aprov_produto"],
+            aprov_responsavel=linha["aprov_responsavel"] or "",
+            aprov_data=dia(linha["aprov_data"]),
             criado_em=data(linha["criado_em"]), id=linha["id"],
             excluida_em=data(linha["excluida_em"]) if linha["excluida_em"] else None,
             excluida_por=linha["excluida_por"]), linha)
@@ -359,8 +442,9 @@ class Repositorio:
                     numero_digitado: bool = False) -> Rnc:
         """Grava uma RNC nova. Número sugerido pelo programa e já usado (outro computador gravou
         antes): pega o próximo livre. Número digitado pela pessoa e já usado: recusa."""
-        self._conferir(rnc)
         agora = agora or datetime.datetime.now()
+        rnc.chegada = rnc.chegada or agora   # data em branco = agora
+        self._conferir(rnc)
         with self._conexao:
             self._conexao.execute("BEGIN IMMEDIATE")
             usados = [n for (n,) in self._conexao.execute("SELECT numero FROM rnc")]
@@ -382,6 +466,7 @@ class Repositorio:
                     agora: datetime.datetime | None = None) -> None:
         """Grava as mudanças. Se outra pessoa salvou esta RNC depois que ela foi aberta aqui,
         levanta ConflitoDeEdicao — a não ser com `forcar` (a pessoa escolheu salvar por cima)."""
+        rnc.chegada = rnc.chegada or (agora or datetime.datetime.now())
         self._conferir(rnc)
         campos = ", ".join(f"{c} = ?" for c in self._CAMPOS)
         with self._conexao:
@@ -436,6 +521,7 @@ class Repositorio:
     # Desde a 1.2.0 é um registro próprio (sem precisar de RNC), com Lixeira e número editável.
 
     _CAMPOS_DEV = ("numero", "cliente", "operacao", "produto", "lote", "motivo", "origem",
+                   "motivo_tipo",
                    "descricao", "pdf", "nf_cliente", "quantidade_kg", "recebida_em",
                    "autorizado_por", "motorista", "analise", "analise_responsavel",
                    "analise_data", "disposicao_diretoria", "disposicao_responsavel",
@@ -448,7 +534,7 @@ class Repositorio:
         def dia(valor):
             return valor.isoformat() if valor else None
         return (d.numero.strip(), limpo(d.cliente), d.operacao, d.produto.strip(),
-                d.lote.strip(), d.motivo, d.origem, d.descricao.strip(), d.pdf,
+                d.lote.strip(), d.motivo, d.origem, d.motivo_tipo, d.descricao.strip(), d.pdf,
                 d.nf_cliente.strip(), d.quantidade_kg, dia(d.recebida_em),
                 d.autorizado_por.strip(), d.motorista.strip(), d.analise.strip(),
                 d.analise_responsavel.strip(), dia(d.analise_data),
@@ -470,7 +556,8 @@ class Repositorio:
         return _versao_da_linha(Devolucao(
             numero=linha["numero"], cliente=linha["cliente"] or "", operacao=linha["operacao"],
             produto=linha["produto"] or "", lote=linha["lote"] or "", motivo=linha["motivo"],
-            origem=linha["origem"], descricao=linha["descricao"] or "", pdf=linha["pdf"],
+            origem=linha["origem"], motivo_tipo=linha["motivo_tipo"],
+            descricao=linha["descricao"] or "", pdf=linha["pdf"],
             nf_cliente=linha["nf_cliente"] or "", quantidade_kg=linha["quantidade_kg"],
             recebida_em=dia(linha["recebida_em"]),
             autorizado_por=linha["autorizado_por"] or "", motorista=linha["motorista"] or "",
@@ -522,10 +609,11 @@ class Repositorio:
                          forcar: bool = False, numero_digitado: bool = False) -> Devolucao:
         """Inclui ou altera; as linhas de pesagem são regravadas. Número sugerido e já usado
         (outro computador gravou antes): pega o próximo livre. Digitado e já usado: recusa."""
+        agora = agora or datetime.datetime.now()
+        devolucao.recebida_em = devolucao.recebida_em or agora.date()   # em branco = hoje
         erros = conferir_devolucao(devolucao)
         if erros:
             raise ErroDeValidacao(erros)
-        agora = agora or datetime.datetime.now()
         repetido = [f"O número RRDM {devolucao.numero} já é de outra devolução."]
         with self._conexao:
             self._conexao.execute("BEGIN IMMEDIATE")

@@ -37,10 +37,7 @@ def test_ponte_painel(app, repo, tmp_path):
     _rnc(repo, "DIM-01", dia=datetime.date(2025, 6, 1))   # ano passado: fora do Pareto do ano
     ponte = Ponte(repo, tmp_path, hoje=HOJE)
     cartoes = {c["nome"]: c["valor"] for c in ponte.cartoes}
-    assert cartoes["RNCs em 2026"] == 2 and cartoes["Devoluções no mês"] == 1
-    assert [p["nome"] for p in ponte.pareto] == ["Oxidação"]
-    assert ponte.ultimas[0]["etiqueta"] == "Falta preencher"
-    assert ponte.ultimas[0]["cor"] == "aviso"
+    assert cartoes["RNCs em 2026"] == 2 and cartoes["RRDMs no mês"] == 1
     assert ponte.paginas == PAGINAS and ponte.versao
 
 
@@ -60,8 +57,10 @@ def test_menu_troca_a_pagina_na_mesma_janela(app, repo, tmp_path):
     janela.ponte.abrirPagina(1)                 # clique em "RNCs" no menu QML
     assert janela.paginas.currentWidget() is janela.pagina_rncs
     assert janela.ponte.paginaAtual == 1
-    janela.ponte.abrirPagina(5)
-    assert janela.paginas.currentWidget() is janela.pagina_indicadores
+    janela.ponte.abrirPagina(5)                 # "Lixeira" (os Indicadores agora são o Painel)
+    assert janela.paginas.currentWidget() is janela.pagina_lixeira
+    janela.ponte.abrirPagina(0)
+    assert janela.paginas.currentWidget() is janela.pagina_indicadores is janela.painel_qml
     janela.abrir_pagina(0)                      # voltar ao Painel acende a pílula certa
     assert janela.ponte.paginaAtual == 0
     janela.trocar_tema()
@@ -90,12 +89,15 @@ def test_lista_de_rncs_em_qml(app, repo, tmp_path, monkeypatch):
 def test_ficha_qml_nova_rnc(app, repo, tmp_path, monkeypatch):
     _rnc(repo)                                                  # "Cliente Alfa" já usado
     janela = JanelaQml(repo, tmp_path)
+    janela.ponte.abrirPagina(1)
     janela.pagina_rncs.lista.abrir(0)                           # NOVA RNC
     ficha = janela.ficha
     assert janela.paginas.currentWidget() is janela.ficha_qml   # mesma janela
     assert ficha.nova and ficha.numeroRnc == "002/26"
+    ficha.definir("quantidade", "abc")
     assert not ficha.salvar()
-    assert "cliente" in ficha.erros
+    assert "digite só números" in ficha.erros
+    ficha.definir("quantidade", "")
     ficha.definir("cliente", "cliente alfa ltda")
     assert "nome novo" in ficha.avisoCliente and "Cliente Alfa" in ficha.avisoCliente
     assert ficha.sugestoes("alf") == ["Cliente Alfa"]
@@ -148,14 +150,14 @@ def test_ficha_qml_modo_consulta(app, repo, tmp_path):
 
 def test_devolucao_qml_registro_proprio(app, repo, tmp_path, monkeypatch):
     janela = JanelaQml(repo, tmp_path)
-    janela.ponte.abrirPagina(2)                  # menu "Devoluções"
+    janela.ponte.abrirPagina(2)                  # menu "RRDMs"
     assert janela.paginas.currentWidget() is janela.pagina_devolucoes
-    assert janela.pagina_devolucoes.lista.contagem == "0 devoluções"
+    assert janela.pagina_devolucoes.lista.contagem == "0 RRDMs"
     janela.pagina_devolucoes.lista.abrir(0)      # NOVA RRDM
     assert janela.paginas.currentWidget() is janela.devolucao_qml
     dev = janela.devolucao
     assert dev.campos["numero"] == "001/26" and dev.nova and dev.titulo == "RRDM 001/26"
-    assert not dev.salvar() and "Falta o cliente" in dev.erros      # data já vem de hoje
+    assert "cliente" in dev.avisos                    # falta é só aviso, não impede salvar
     dev.definir("cliente", "Cliente Alfa")
     dev.definir("motivo", "SUP-01")
     dev.definir("lote", "MG-20123")
@@ -176,7 +178,7 @@ def test_devolucao_qml_registro_proprio(app, repo, tmp_path, monkeypatch):
                         lambda self: self.buttons()[0])
     assert dev.salvar()
     assert janela.paginas.currentWidget() is janela.pagina_devolucoes   # voltou à lista
-    assert janela.pagina_devolucoes.lista.contagem == "1 devolução"
+    assert janela.pagina_devolucoes.lista.contagem == "1 RRDM"
     gravada = repo.listar_devolucoes()[0]
     assert gravada.fat_sefaz and gravada.recebida_em == datetime.date(2026, 11, 20)
     assert gravada.cliente == "Cliente Alfa" and gravada.motivo == "SUP-01"
@@ -386,7 +388,7 @@ def test_indicadores_rrdm_e_lixeira_com_devolucao(app, repo, tmp_path):
     ind = janela.pagina_indicadores.indicadores
     ind.escolherTipo(1)                                       # RRDM
     cartoes = {c["nome"]: c["valor"] for c in ind.cartoes}
-    assert cartoes["Devoluções"] == "3" and cartoes["Clientes"] == "2"
+    assert cartoes["RRDMs"] == "3" and cartoes["Clientes"] == "2"
     assert ind.textos["pareto"] == "Pareto dos motivos"
     assert ind.pareto[0]["nome"].startswith("SUP-01") and ind.pareto[0]["quantidade"] == 2
     ind.escolherTipo(0)

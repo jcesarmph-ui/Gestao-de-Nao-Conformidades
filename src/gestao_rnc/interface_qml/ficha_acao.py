@@ -64,6 +64,7 @@ class FichaAcao(QObject):
     carregou = Signal()
     mudou = Signal()
     terminou = Signal(bool)
+    opcoesMudaram = Signal()  # noqa: N815 — só para as listas do QML (sem códigos novos aqui)
 
     def __init__(self, repo: Repositorio, janela: QWidget | None = None) -> None:
         super().__init__()

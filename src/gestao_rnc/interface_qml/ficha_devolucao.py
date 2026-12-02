@@ -47,6 +47,7 @@ class FichaDevolucao(QObject):
     carregou = Signal()
     mudou = Signal()
     terminou = Signal(bool)
+    opcoesMudaram = Signal()  # noqa: N815 — código de defeito/motivo novo
 
     def __init__(self, repo: Repositorio, janela: QWidget | None = None) -> None:
         super().__init__()
@@ -80,7 +81,7 @@ class FichaDevolucao(QObject):
         self.valores = {
             "numero": d.numero, "cliente": d.cliente, "operacao": d.operacao,
             "produto": d.produto, "lote": d.lote, "motivo": d.motivo, "origem": d.origem,
-            "descricao": d.descricao,
+            "motivo_tipo": d.motivo_tipo, "descricao": d.descricao,
             "nf": d.nf_cliente, "quantidade": kg_para_tela(d.quantidade_kg),
             "recebida": _data_para_tela(d.recebida_em), "autorizado": d.autorizado_por,
             "motorista": d.motorista, "analise": d.analise,
@@ -114,7 +115,7 @@ class FichaDevolucao(QObject):
     def campos(self) -> dict:
         return self.valores
 
-    @Property("QVariantMap", constant=True)
+    @Property("QVariantMap", notify=opcoesMudaram)
     def opcoes(self) -> dict:
         def lista(valores):
             return [{"valor": v, "texto": v} for v in valores]
@@ -181,7 +182,7 @@ class FichaDevolucao(QObject):
     def definir(self, campo: str, valor) -> None:
         if not self.pode_editar or self.valores.get(campo) == valor:
             return
-        if campo in ("operacao", "motivo", "origem") and valor == "":
+        if campo in ("operacao", "motivo", "origem", "motivo_tipo") and valor == "":
             valor = None
         self.valores[campo] = valor
         self.alterado = True
@@ -351,7 +352,8 @@ class FichaDevolucao(QObject):
                          "Lixeira).")
         devolucao = Devolucao(
             numero=numero, cliente=v["cliente"], operacao=v["operacao"], produto=v["produto"],
-            lote=v["lote"], motivo=v["motivo"], origem=v["origem"], descricao=v["descricao"],
+            lote=v["lote"], motivo=v["motivo"], origem=v["origem"], motivo_tipo=v["motivo_tipo"],
+            descricao=v["descricao"],
             pdf=base.pdf, rnc_id=base.rnc_id, nf_cliente=v["nf"],
             quantidade_kg=kg("quantidade", "Quantidade"),
             recebida_em=dia("recebida", "Recebida em"),
