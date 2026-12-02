@@ -5,18 +5,26 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 RowLayout {
-    id: data
+    id: seletor
     property var cor: ponte.cores
     property string chave
     property string formato: "dd/mm/aaaa hh:mm"
     spacing: 6
 
     function doisDigitos(n) { return (n < 10 ? "0" : "") + n }
+    // Escreve o dia escolhido mantendo a hora que já estava digitada.
+    function escolherDia(d) {
+        const hora = campo.texto.trim().slice(10).trim()
+        const txt = doisDigitos(d.getDate()) + "/" + doisDigitos(d.getMonth() + 1) + "/"
+                  + d.getFullYear()
+        campo.texto = hora ? txt + " " + hora : txt
+        calendario.close()
+    }
 
     Campo {
         id: campo
-        chave: data.chave
-        dica: data.formato
+        chave: seletor.chave
+        dica: seletor.formato
         Layout.fillWidth: true
     }
     Rectangle {
@@ -47,7 +55,7 @@ RowLayout {
             }
         }
         ToolTip.visible: toque.containsMouse
-        ToolTip.text: "Abrir o calendário (ou digite no campo: " + data.formato + ")"
+        ToolTip.text: "Abrir o calendário (ou digite no campo: " + seletor.formato + ")"
         ToolTip.delay: 500
     }
 
@@ -57,6 +65,9 @@ RowLayout {
         y: 46
         x: campo.x
         padding: 14
+        // Fecha ao clicar fora do próprio calendário (o padrão considerava "fora" tudo o que
+        // estivesse abaixo do campo, e o clique no dia fechava o calendário antes de valer).
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle { color: cor.cartao; radius: 16; border.color: cor.linha }
         contentItem: ColumnLayout {
             spacing: 6
@@ -116,14 +127,7 @@ RowLayout {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            const hora = campo.texto.trim().slice(10).trim()
-                            const d = model.date
-                            const txt = data.doisDigitos(d.getDate()) + "/"
-                                      + data.doisDigitos(d.getMonth() + 1) + "/" + d.getFullYear()
-                            campo.texto = hora ? txt + " " + hora : txt
-                            calendario.close()
-                        }
+                        onClicked: seletor.escolherDia(model.date)
                     }
                 }
             }
