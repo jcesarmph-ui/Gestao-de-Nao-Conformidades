@@ -19,7 +19,6 @@ from gestao_rnc.regras.acao_corretiva import AcaoCorretiva, situacao, verificar_
 from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
 from gestao_rnc.regras.codigos import defeito_por_extenso
 from gestao_rnc.regras.devolucao import Devolucao
-from gestao_rnc.regras.devolucao import numero_por_extenso as numero_rrdm
 from gestao_rnc.regras.licao import AJUDA as AJUDA_LICAO
 from gestao_rnc.regras.licao import Licao
 from gestao_rnc.regras.padronizacao import chave
@@ -306,7 +305,7 @@ class PaginaDevolucoesQml(PaginaListaQml):
         return self.repo.listar_devolucoes()
 
     def linha(self, d: Devolucao) -> dict:
-        return {"numero": numero_rrdm(d.numero),
+        return {"numero": d.numero,
                 "recebida": f"{d.recebida_em:%d/%m/%Y}" if d.recebida_em else "",
                 "cliente": d.cliente, "lote": d.lote, "kg": kg_para_tela(d.quantidade_kg),
                 "motivo": defeito_por_extenso(d.motivo), "origem": d.origem or "",

@@ -55,7 +55,8 @@ TEMAS = _paleta(
      "fundo": "#f3f1fd", "cartao": "#ffffff", "texto": "#1b1840", "dica": "#625d8c",
      "linha": "#e1ddf6", "pilula": "#b6abff", "pilulaTexto": "#1d1060", "numero": "#4b3fb0",
      "menuTexto": "#d0ccf5", "mouse": "#e7e3fa", "campo": "#f8f7fe", "info": "#4b3fb0"})
-PAGINAS = ["Painel", "RNCs", "Ações corretivas", "Lições aprendidas", "Indicadores", "Lixeira"]
+PAGINAS = ["Painel", "RNCs", "Devoluções", "Ações corretivas", "Lições aprendidas",
+           "Indicadores", "Lixeira"]
 
 
 def logo_com_letra_preta(origem: Path) -> Path:
