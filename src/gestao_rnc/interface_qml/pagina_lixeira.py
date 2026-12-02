@@ -83,6 +83,11 @@ class PaginaLixeiraQml(QQuickWidget):
                    "quando": r.excluida_em, "quem": r.excluida_por or "",
                    "nome": f"RNC {r.numero}"}
                   for r in self.repo.listar_rncs(lixeira=True)]
+        linhas += [{"tipo": "devolucao", "id": d.id, "nomeTipo": "Devolução (RRDM)",
+                    "numero": d.numero, "titulo": d.cliente,
+                    "defeito": defeito_por_extenso(d.motivo), "quando": d.excluida_em,
+                    "quem": d.excluida_por or "", "nome": f"RRDM {d.numero}"}
+                   for d in self.repo.listar_devolucoes(lixeira=True)]
         linhas += [{"tipo": "acao", "id": a.id, "nomeTipo": "Ação corretiva",
                     "numero": numero_ac(a.numero), "titulo": a.titulo, "defeito": "",
                     "quando": a.excluida_em, "quem": a.excluida_por or "",
@@ -113,7 +118,8 @@ class PaginaLixeiraQml(QQuickWidget):
         self.mudou.emit()
 
     def restaurar(self, linha: dict) -> None:
-        self._fazer({"rnc": self.repo.restaurar_rnc, "acao": self.repo.restaurar_acao,
+        self._fazer({"rnc": self.repo.restaurar_rnc, "devolucao": self.repo.restaurar_devolucao,
+                     "acao": self.repo.restaurar_acao,
                      "licao": self.repo.restaurar_licao}, linha)
 
     def apagar(self, linha: dict, confirmar: bool = True) -> None:
@@ -122,5 +128,6 @@ class PaginaLixeiraQml(QQuickWidget):
                 f"Apagar de vez a {linha['nome']}? Isto não tem volta.") != QMessageBox.Yes:
             return
         self._fazer({"rnc": self.repo.excluir_rnc_permanente,
+                     "devolucao": self.repo.excluir_devolucao_permanente,
                      "acao": self.repo.excluir_acao_permanente,
                      "licao": self.repo.excluir_licao_permanente}, linha)

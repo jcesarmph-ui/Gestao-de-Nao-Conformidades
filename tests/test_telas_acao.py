@@ -118,7 +118,7 @@ def test_lista_painel_e_lixeira(app, repo, tmp_path):
     assert janela.valores_painel["Eficácia a verificar"].text() == "1"
     assert janela.pagina_acoes.tabela.rowCount() == 1
     assert janela.pagina_acoes.tabela.item(0, 0).text() == "AC 001/26"
-    assert janela.pagina_rncs.tabela.item(0, 10).text() == "AC 001/26"
+    assert janela.pagina_rncs.tabela.item(0, 9).text() == "AC 001/26"
     janela.pagina_rncs.pesquisa.setText("ac 001")
     assert janela.pagina_rncs.tabela.rowCount() == 1
     # Lixeira com os dois tipos

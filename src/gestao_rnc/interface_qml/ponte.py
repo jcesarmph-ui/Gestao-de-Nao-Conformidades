@@ -183,14 +183,15 @@ class Ponte(QObject):
         acoes = self.repo.listar_acoes()
         ligacoes = self.repo.acoes_da_rnc()
         do_ano = [r for r in rncs if r.chegada and r.chegada.year == hoje.year]
-        devolucoes_mes = sum(1 for r in rncs if r.teve_devolucao and r.chegada
-                             and (r.chegada.year, r.chegada.month) == (hoje.year, hoje.month))
+        devolucoes_mes = sum(1 for d in self.repo.listar_devolucoes() if d.recebida_em
+                             and (d.recebida_em.year, d.recebida_em.month)
+                             == (hoje.year, hoje.month))
         reincidencia = reincidencias_sem_acao(rncs, set(ligacoes))
         self._cartoes = [
             {"valor": len(do_ano), "nome": f"RNCs em {hoje.year}",
              "dica": "Registros de não conformidade que chegaram este ano"},
             {"valor": devolucoes_mes, "nome": "Devoluções no mês",
-             "dica": "RNCs deste mês com devolução do material (RQ66)"},
+             "dica": "Devoluções de material (RRDM) recebidas neste mês"},
             {"valor": sum(1 for a in acoes if not a.encerrada_em),
              "nome": "Ações corretivas abertas",
              "dica": "Ações corretivas (8D) ainda não encerradas"},
@@ -213,8 +214,7 @@ class Ponte(QObject):
                 etiqueta, cor = "Completa", "certo"
             self._ultimas.append({
                 "numero": r.numero, "cliente": r.cliente,
-                "defeito": nomes.get(r.defeito, "—"), "etiqueta": etiqueta, "cor": cor,
-                "devolucao": r.teve_devolucao})
+                "defeito": nomes.get(r.defeito, "—"), "etiqueta": etiqueta, "cor": cor})
         barras = ind.pareto_defeitos([r for r in do_ano if r.defeito])[:10]
         maior = barras[0].quantidade if barras else 1
         self._pareto = [{"nome": nomes.get(b.nome.split(" ", 1)[0], b.nome),

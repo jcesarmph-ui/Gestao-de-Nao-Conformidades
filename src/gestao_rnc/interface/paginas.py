@@ -26,27 +26,25 @@ from gestao_rnc.interface.tema_icones import lupa, por_icone
 from gestao_rnc.regras.acao_corretiva import AcaoCorretiva, situacao, verificar_eficacia_em
 from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
 from gestao_rnc.regras.codigos import defeito_por_extenso
-from gestao_rnc.regras.devolucao import numero_por_extenso
 from gestao_rnc.regras.licao import Licao
 from gestao_rnc.regras.padronizacao import chave
 from gestao_rnc.regras.rnc import Rnc, kg_para_tela
 
 COLUNAS = ["Nº", "Chegada", "Cliente / fornecedor", "Lote MG", "Quantidade (kg)", "Defeito",
-           "Origem", "Detectado por", "Disposição", "Devolução", "Ação corretiva"]
+           "Origem", "Detectado por", "Disposição", "Ação corretiva"]
 COLUNA_KG = 4
 
 
-def _linha(rnc: Rnc, rrdm: str | None = None, acoes: str = "") -> list[str]:
-    """Textos da linha. A devolução mostra o nº RRDM (ou "Sim" se marcada sem ficha ainda)."""
-    devolucao = numero_por_extenso(rrdm) if rrdm else ("Sim" if rnc.teve_devolucao else "")
+def _linha(rnc: Rnc, acoes: str = "") -> list[str]:
+    """Textos da linha da lista de RNCs."""
     return [rnc.numero, f"{rnc.chegada:%d/%m/%Y %H:%M}", rnc.cliente, rnc.lote,
             kg_para_tela(rnc.quantidade_kg), defeito_por_extenso(rnc.defeito),
-            rnc.origem or "", rnc.detectado_por or "", rnc.disposicao or "", devolucao, acoes]
+            rnc.origem or "", rnc.detectado_por or "", rnc.disposicao or "", acoes]
 
 
-def _texto_da_pesquisa(rnc: Rnc, rrdm: str | None, acoes: str = "") -> str:
+def _texto_da_pesquisa(rnc: Rnc, acoes: str = "") -> str:
     """Tudo o que a pesquisa encontra: a linha, mais NF, OF e produto."""
-    return " ".join(_linha(rnc, rrdm, acoes) + [rnc.nf, rnc.of, rnc.produto])
+    return " ".join(_linha(rnc, acoes) + [rnc.nf, rnc.of, rnc.produto])
 
 
 class PaginaRncs(QWidget):
@@ -59,7 +57,6 @@ class PaginaRncs(QWidget):
         self.repo = repo
         self.pode_editar = True
         self.rncs: list[Rnc] = []
-        self.rrdm: dict[int, str] = {}
         self.acoes: dict[int, str] = {}
         self.ultima_ficha: JanelaRnc | None = None
         coluna = QVBoxLayout(self)
@@ -90,7 +87,6 @@ class PaginaRncs(QWidget):
 
     def atualizar(self) -> None:
         self.rncs = self.repo.listar_rncs()
-        self.rrdm = self.repo.numeros_rrdm()
         self.acoes = {rnc_id: ", ".join(numero_ac(n) for _i, n in lista)
                       for rnc_id, lista in self.repo.acoes_da_rnc().items()}
         self.preencher()
@@ -100,15 +96,13 @@ class PaginaRncs(QWidget):
         if not procurado:
             return self.rncs
         return [r for r in self.rncs
-                if procurado in chave(_texto_da_pesquisa(r, self.rrdm.get(r.id),
-                                                         self.acoes.get(r.id, "")))]
+                if procurado in chave(_texto_da_pesquisa(r, self.acoes.get(r.id, "")))]
 
     def preencher(self) -> None:
         visiveis = self.visiveis()
         self.tabela.setRowCount(len(visiveis))
         for numero, rnc in enumerate(visiveis):
-            for coluna, texto in enumerate(_linha(rnc, self.rrdm.get(rnc.id),
-                                                     self.acoes.get(rnc.id, ""))):
+            for coluna, texto in enumerate(_linha(rnc, self.acoes.get(rnc.id, ""))):
                 item = celula(texto, rnc.id)
                 if coluna == COLUNA_KG:
                     item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -361,6 +355,10 @@ class PaginaLixeira(QWidget):
         linhas = [(("rnc", r.id), ["RNC", r.numero, r.cliente, defeito_por_extenso(r.defeito),
                                     r.excluida_em, r.excluida_por])
                   for r in self.repo.listar_rncs(lixeira=True)]
+        linhas += [(("devolucao", d.id), ["Devolução (RRDM)", d.numero, d.cliente,
+                                           defeito_por_extenso(d.motivo), d.excluida_em,
+                                           d.excluida_por])
+                   for d in self.repo.listar_devolucoes(lixeira=True)]
         linhas += [(("acao", a.id), ["Ação corretiva", numero_ac(a.numero), a.titulo, "",
                                       a.excluida_em, a.excluida_por])
                    for a in self.repo.listar_acoes(lixeira=True)]
@@ -394,7 +392,8 @@ class PaginaLixeira(QWidget):
             return None
         item = self.tabela.item(linha, 0)
         numero = self.tabela.item(linha, 1).text()
-        nomes = {"RNC": f"RNC {numero}", "Ação corretiva": f"ação {numero}"}
+        nomes = {"RNC": f"RNC {numero}", "Devolução (RRDM)": f"RRDM {numero}",
+                 "Ação corretiva": f"ação {numero}"}
         titulo = self.tabela.item(linha, 2).text()
         return item.data(Qt.UserRole), nomes.get(item.text(), f"lição \"{titulo}\"")
 
@@ -408,7 +407,8 @@ class PaginaLixeira(QWidget):
             return
         try:
             tipo, id_item = escolhida[0]
-            {"rnc": self.repo.restaurar_rnc, "acao": self.repo.restaurar_acao,
+            {"rnc": self.repo.restaurar_rnc, "devolucao": self.repo.restaurar_devolucao,
+             "acao": self.repo.restaurar_acao,
              "licao": self.repo.restaurar_licao}[tipo](id_item)
         except ErroDeValidacao as erro:
             self._mostrar_erro(" ".join(erro.mensagens))
@@ -428,6 +428,7 @@ class PaginaLixeira(QWidget):
         try:
             tipo, id_item = escolhida[0]
             {"rnc": self.repo.excluir_rnc_permanente,
+             "devolucao": self.repo.excluir_devolucao_permanente,
              "acao": self.repo.excluir_acao_permanente,
              "licao": self.repo.excluir_licao_permanente}[tipo](id_item)
         except ErroDeValidacao as erro:
@@ -437,3 +438,21 @@ class PaginaLixeira(QWidget):
         self.atualizar()
         self.mudou.emit()
 
+
+
+class PaginaDevolucoesSimples(QWidget):
+    """Lugar da lista de Devoluções na janela de widgets (a janela QML usa a lista própria)."""
+
+    mudou = Signal()
+
+    def __init__(self, repo: Repositorio, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.repo = repo
+        self.devolucoes: list = []
+        self.atualizar()
+
+    def atualizar(self) -> None:
+        self.devolucoes = self.repo.listar_devolucoes()
+
+    def definir_modo(self, pode_editar: bool) -> None:
+        self.pode_editar = pode_editar

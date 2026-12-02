@@ -12,6 +12,7 @@ from gestao_rnc.interface.janela import JanelaPrincipal
 from gestao_rnc.interface.pagina_indicadores import PaginaIndicadores, juntar_demais
 from gestao_rnc.regras import indicadores as ind
 from gestao_rnc.regras.acao_corretiva import AcaoCorretiva
+from gestao_rnc.regras.devolucao import Devolucao
 from gestao_rnc.regras.rnc import Rnc
 
 HOJE = datetime.date(2026, 11, 27)
@@ -89,9 +90,16 @@ def test_exportar_power_bi(repo, tmp_path):
     repo.incluir_rnc(_r(HOJE, "DIM-01", detectado="Inspeção interna"))
     repo.salvar_acao(AcaoCorretiva(rnc_ids=[rnc.id], titulo="Oxidação"),
                      agora=datetime.datetime(2026, 11, 27, 10))
+    repo.salvar_devolucao(Devolucao(cliente="Cliente Alfa", lote="MG-20123", motivo="SUP-01",
+                                    recebida_em=HOJE, quantidade_kg=500))
     pasta = tmp_path / "powerbi"
     caminhos = exportar_power_bi(repo, pasta)
-    assert [c.name for c in caminhos] == ["rncs.csv", "acoes_corretivas.csv", "acao_rnc.csv"]
+    assert [c.name for c in caminhos] == ["rncs.csv", "devolucoes.csv", "acoes_corretivas.csv",
+                                          "acao_rnc.csv"]
+    with caminhos[1].open(encoding="utf-8-sig") as arquivo:
+        devolucao = list(csv.DictReader(arquivo, delimiter=";"))[0]
+    assert devolucao["RRDM"] == "001/26" and devolucao["Motivo"] == "Oxidação"
+    assert devolucao["Família"] == "Superfície" and devolucao["Mês"] == "2026-11"
     with caminhos[0].open(encoding="utf-8-sig") as arquivo:
         linhas = list(csv.DictReader(arquivo, delimiter=";"))
     oxidacao = next(li for li in linhas if li["Código do defeito"] == "SUP-01")
@@ -99,7 +107,7 @@ def test_exportar_power_bi(repo, tmp_path):
     assert oxidacao["Família"] == "Superfície" and oxidacao["Escape (cliente achou)"] == "Sim"
     assert oxidacao["Chegada"] == "2026-11-27 09:00" and oxidacao["Mês"] == "2026-11"
     assert oxidacao["Ação corretiva"] == "001/26"
-    with caminhos[2].open(encoding="utf-8-sig") as arquivo:
+    with caminhos[3].open(encoding="utf-8-sig") as arquivo:
         assert list(csv.reader(arquivo, delimiter=";"))[1] == ["001/26", rnc.numero]
 
 
@@ -128,5 +136,5 @@ def test_pagina_indicadores(app, repo, tmp_path):
 
 def test_menu_abre_indicadores(app, repo, tmp_path):
     janela = JanelaPrincipal(repo, tmp_path)
-    janela.itens_menu[4].click()
+    janela.itens_menu[5].click()
     assert janela.paginas.currentWidget() is janela.pagina_indicadores

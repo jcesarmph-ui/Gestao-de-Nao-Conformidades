@@ -42,6 +42,7 @@ from gestao_rnc.interface_qml.pagina_indicadores import PaginaIndicadoresQml
 from gestao_rnc.interface_qml.pagina_lixeira import PaginaLixeiraQml
 from gestao_rnc.interface_qml.pagina_rncs import (
     PaginaAcoesQml,
+    PaginaDevolucoesQml,
     PaginaLicoesQml,
     PaginaRncsQml,
 )
@@ -78,13 +79,13 @@ class JanelaQml(JanelaPrincipal):
         self.ficha_qml.setMinimumHeight(760)
         self.paginas.addWidget(self.ficha_qml)
         self.pagina_rncs.ao_abrir = self.abrir_ficha
-        # Devolução (RQ66): página aberta pela ficha da RNC, com "Voltar à RNC".
+        # Devolução (RRDM): registro próprio, aberto pela lista de Devoluções.
         self.devolucao = FichaDevolucao(self.repo, self)
         self.devolucao.terminou.connect(self._devolucao_terminou)
         self.devolucao_qml = self._quadro_qml("FichaDevolucao.qml", {"ficha": self.devolucao})
         self.devolucao_qml.setMinimumHeight(760)
         self.paginas.addWidget(self.devolucao_qml)
-        self.ficha.ao_abrir_devolucao = self.abrir_devolucao
+        self.pagina_devolucoes.ao_abrir = self.abrir_devolucao
         # Ação corretiva (8D): página aberta pela RNC ou pela lista de ações.
         self.acao = FichaAcao(self.repo, self)
         self.acao.terminou.connect(self._acao_terminou)
@@ -146,6 +147,9 @@ class JanelaQml(JanelaPrincipal):
 
     def _criar_pagina_rncs(self) -> QWidget:
         return PaginaRncsQml(self.repo, self._ponte())
+
+    def _criar_pagina_devolucoes(self) -> QWidget:
+        return PaginaDevolucoesQml(self.repo, self._ponte())
 
     def _criar_pagina_acoes(self) -> QWidget:
         return PaginaAcoesQml(self.repo, self._ponte())
@@ -216,13 +220,14 @@ class JanelaQml(JanelaPrincipal):
         if gravou:
             self.atualizar_dados()
 
-    def abrir_devolucao(self, rnc, pode_editar: bool) -> None:
-        self.devolucao.abrir(rnc, pode_editar)
+    def abrir_devolucao(self, devolucao) -> None:
+        self.devolucao.abrir(devolucao, pode_editar=self._pode_editar)
         self.paginas.setCurrentWidget(self.devolucao_qml)
+        self._ponte().marcar_pagina(2)
+        self.devolucao_qml.setFocus()
 
     def _devolucao_terminou(self, gravou: bool) -> None:
-        self.paginas.setCurrentWidget(self.ficha_qml)
-        self.ficha.mudou.emit()   # botão "Abrir ficha da devolução (RRDM …)"
+        self.paginas.setCurrentWidget(self.pagina_devolucoes)
         if gravou:
             self.atualizar_dados()
 
@@ -231,7 +236,7 @@ class JanelaQml(JanelaPrincipal):
         self.volta_da_acao = self.paginas.currentWidget()
         self.acao.abrir(acao, rnc, pode_editar)
         self.paginas.setCurrentWidget(self.acao_qml)
-        self._ponte().marcar_pagina(1 if self.volta_da_acao is self.ficha_qml else 2)
+        self._ponte().marcar_pagina(1 if self.volta_da_acao is self.ficha_qml else 3)
 
     def _acao_terminou(self, gravou: bool) -> None:
         self.paginas.setCurrentWidget(self.volta_da_acao or self.pagina_acoes)
@@ -243,7 +248,7 @@ class JanelaQml(JanelaPrincipal):
         self.volta_da_licao = self.paginas.currentWidget()
         self.licao.abrir(licao, pode_editar)
         self.paginas.setCurrentWidget(self.licao_qml)
-        self._ponte().marcar_pagina(3 if self.volta_da_licao is self.pagina_licoes else 2)
+        self._ponte().marcar_pagina(4 if self.volta_da_licao is self.pagina_licoes else 3)
 
     def _licao_terminou(self, gravou: bool) -> None:
         self.paginas.setCurrentWidget(self.volta_da_licao or self.pagina_licoes)
@@ -288,7 +293,8 @@ class JanelaQml(JanelaPrincipal):
 
     def _quadros(self) -> list[QQuickWidget]:
         return [self.menu_qml, self.painel_qml, self.pagina_rncs, self.ficha_qml,
-                self.devolucao_qml, self.acao_qml, self.licao_qml, self.pagina_acoes,
+                self.devolucao_qml, self.acao_qml, self.licao_qml, self.pagina_devolucoes,
+                self.pagina_acoes,
                 self.pagina_licoes, self.pagina_indicadores,
                 self.pagina_lixeira]
 

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QCompleter,
     QDialog,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
@@ -213,3 +214,38 @@ class CampoComSugestoes(QLineEdit):
 
     def aviso(self) -> str:
         return padronizacao.aviso_nome_novo(self.text(), self.opcoes)
+
+
+def _data_para_tela(dia: datetime.date | None) -> str:
+    return dia.strftime("%d/%m/%Y") if dia else ""
+
+
+def _data_do_texto(texto: str) -> datetime.date | None:
+    """dd/mm/aaaa → data; vazio → None; inválido → ValueError."""
+    texto = texto.strip()
+    if not texto:
+        return None
+    return datetime.datetime.strptime(texto, "%d/%m/%Y").date()
+
+
+class CampoData(QWidget):
+    """Campo de data dd/mm/aaaa com o ícone de calendário ao lado (padrão do usuário)."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.campo = QLineEdit(placeholderText="dd/mm/aaaa")
+        self.botao = BotaoCalendario(self.campo)
+        linha = QHBoxLayout(self)
+        linha.setContentsMargins(0, 0, 0, 0)
+        linha.addWidget(self.campo, 1)
+        linha.addWidget(self.botao)
+
+    def text(self) -> str:
+        return self.campo.text()
+
+    def setText(self, texto: str) -> None:  # noqa: N802 — mesmo nome do Qt
+        self.campo.setText(texto)
+
+    def travar(self, travado: bool) -> None:
+        self.campo.setReadOnly(travado)
+        self.botao.setVisible(not travado)

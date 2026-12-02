@@ -33,7 +33,6 @@ from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
 from gestao_rnc.interface.componentes import BotaoCalendario, CampoComSugestoes
 from gestao_rnc.interface.estilo import estilo
 from gestao_rnc.interface.janela_acao import JanelaAcao
-from gestao_rnc.interface.janela_devolucao import JanelaDevolucao
 from gestao_rnc.interface.janela_licao import JanelaLicoesDoDefeito
 from gestao_rnc.interface.tema_icones import por_icone
 from gestao_rnc.regras.acao_corretiva import motivos_para_abrir
@@ -46,7 +45,6 @@ from gestao_rnc.regras.codigos import (
     ORIGENS,
     defeito_por_extenso,
 )
-from gestao_rnc.regras.devolucao import numero_por_extenso
 from gestao_rnc.regras.prazos import prazo_avaliacao
 from gestao_rnc.regras.rnc import (
     Rnc,
@@ -184,21 +182,6 @@ class JanelaRnc(QDialog):
         self.campo_disposicao.setToolTip(DICAS["disposicao"])
         self.campo_aprovada = QLineEdit(placeholderText="kg")
         self.campo_reprovada = QLineEdit(placeholderText="kg")
-        self.campo_devolucao = QCheckBox("Sim")
-        self.botao_devolucao = QPushButton("Abrir ficha da devolução")
-        self.botao_devolucao.setToolTip("Ficha do recebimento da devolução (RQ66): pesagem, "
-                                        "análise, diretoria e faturamento.")
-        self.botao_devolucao.clicked.connect(self.abrir_devolucao)
-        self.aviso_devolucao = QLabel(objectName="avisos", wordWrap=True)
-        self.aviso_devolucao.hide()
-        linha_devolucao = QHBoxLayout()
-        linha_devolucao.addWidget(self.campo_devolucao)
-        linha_devolucao.addWidget(self.botao_devolucao)
-        linha_devolucao.addStretch(1)
-        coluna_devolucao = QVBoxLayout()
-        coluna_devolucao.setSpacing(2)
-        coluna_devolucao.addLayout(linha_devolucao)
-        coluna_devolucao.addWidget(self.aviso_devolucao)
         # Ação corretiva (fase 0.4): botão + aviso amarelo quando a regra sugere abrir.
         self.botao_acao = QPushButton("Abrir ação corretiva")
         self.botao_acao.setToolTip("Ação corretiva (8D): descobrir a causa raiz e impedir que "
@@ -227,7 +210,6 @@ class JanelaRnc(QDialog):
             ("Disposição", self.campo_disposicao),
             ("Quantidade aprovada (kg)", self.campo_aprovada),
             ("Quantidade reprovada (kg)", self.campo_reprovada),
-            ("Teve devolução?", coluna_devolucao),
             ("Ação corretiva", coluna_acao),
             ("PDF digitalizado", linha_pdf),
         ])
@@ -271,9 +253,6 @@ class JanelaRnc(QDialog):
         self.campo_chegada.textChanged.connect(self._mostrar_prazo)
         self.campo_parado.toggled.connect(self._mostrar_prazo)
         self._mostrar_prazo()
-        self.ultima_devolucao = None
-        self.campo_devolucao.toggled.connect(self._mostrar_devolucao)
-        self._mostrar_devolucao()
         self.ultima_acao = None
         self.ultimas_licoes = None
         self.campo_defeito.currentIndexChanged.connect(self._mostrar_licoes)
@@ -314,7 +293,6 @@ class JanelaRnc(QDialog):
         _escolher(self.campo_disposicao, rnc.disposicao)
         self.campo_aprovada.setText(kg_para_tela(rnc.aprovada_kg))
         self.campo_reprovada.setText(kg_para_tela(rnc.reprovada_kg))
-        self.campo_devolucao.setChecked(rnc.teve_devolucao)
         self.campo_nf.setText(rnc.nf)
         self.campo_of.setText(rnc.of)
         self.aviso_cliente.hide()
@@ -346,7 +324,6 @@ class JanelaRnc(QDialog):
             disposicao=self.campo_disposicao.currentData(),
             aprovada_kg=quantidades["Quantidade aprovada"],
             reprovada_kg=quantidades["Quantidade reprovada"],
-            teve_devolucao=self.campo_devolucao.isChecked(),
             nf=self.campo_nf.text(), of=self.campo_of.text(),
             pdf=base.pdf if base else None,
             lancado_por=base.lancado_por if base else getpass.getuser(),
@@ -430,8 +407,7 @@ class JanelaRnc(QDialog):
             campo.setReadOnly(not pode)
         self.campo_descricao.setReadOnly(not pode)
         for campo in (self.campo_operacao, self.campo_detectado, self.campo_origem,
-                      self.campo_defeito, self.campo_disposicao, self.campo_parado,
-                      self.campo_devolucao):
+                      self.campo_defeito, self.campo_disposicao, self.campo_parado):
             campo.setEnabled(pode)
         for botao in (self.botao_salvar, self.botao_pdf, self.botao_calendario):
             botao.setVisible(pode)
@@ -452,34 +428,6 @@ class JanelaRnc(QDialog):
         caixa.addButton("Voltar e escolher da lista", QMessageBox.RejectRole)
         caixa.exec()
         return caixa.clickedButton() is criar
-
-    # --- Devolução ------------------------------------------------------------------------
-
-    def _devolucao_gravada(self):
-        return self.repo.obter_devolucao(self.rnc.id) if self.rnc and self.rnc.id else None
-
-    def _mostrar_devolucao(self) -> None:
-        """Botão só com "Teve devolução?" marcado; desmarcar com ficha gravada só avisa."""
-        gravada = self._devolucao_gravada()
-        marcado = self.campo_devolucao.isChecked()
-        self.botao_devolucao.setVisible(marcado and (self.pode_editar or gravada is not None))
-        self.botao_devolucao.setText(
-            f"Abrir ficha da devolução ({numero_por_extenso(gravada.numero)})" if gravada
-            else "Abrir ficha da devolução")
-        texto = (f"⚠ Esta RNC já tem a ficha da devolução {numero_por_extenso(gravada.numero)}"
-                 ": ela não é apagada ao desmarcar." if gravada and not marcado else "")
-        self.aviso_devolucao.setText(texto)
-        self.aviso_devolucao.setVisible(bool(texto))
-
-    def abrir_devolucao(self) -> None:
-        """Abre (ou cria) a ficha da devolução. RNC nova é gravada antes, para ter o vínculo."""
-        if self.rnc is None or self.rnc.id is None or self.pode_editar:
-            if self.pode_editar and not self._gravar():
-                return
-        ficha = JanelaDevolucao(self.repo, self.rnc, self.pode_editar, parent=self)
-        self.ultima_devolucao = ficha
-        ficha.exec()
-        self._mostrar_devolucao()
 
     # --- Lições aprendidas (fase 0.5) -------------------------------------------------------
 

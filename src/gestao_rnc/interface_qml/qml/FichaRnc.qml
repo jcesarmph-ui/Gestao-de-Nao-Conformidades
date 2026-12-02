@@ -160,25 +160,6 @@ Flickable {
                 Campo { chave: "aprovada"; dica: "kg"; Layout.fillWidth: true }
                 Rotulo { text: "Quantidade reprovada (kg)" }
                 Campo { chave: "reprovada"; dica: "kg"; Layout.fillWidth: true }
-                Rotulo { text: "Teve devolução?"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
-                         Layout.topMargin: 9 }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-                    RowLayout {
-                        spacing: 12
-                        Marcar { chave: "devolucao"; text: "Sim" }
-                        Botao {
-                            visible: ficha.botaoDevolucao !== ""
-                            texto: ficha.botaoDevolucao
-                            onClicado: ficha.abrirDevolucao()
-                            ToolTip.visible: false
-                        }
-                    }
-                    Text { visible: ficha.avisoDevolucao !== ""; text: ficha.avisoDevolucao
-                           color: cor.avisoTexto; font.pixelSize: 14; wrapMode: Text.Wrap
-                           Layout.fillWidth: true }
-                }
                 Rotulo { text: "Ação corretiva"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
                          Layout.topMargin: 9 }
                 ColumnLayout {

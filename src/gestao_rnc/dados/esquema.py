@@ -13,7 +13,7 @@ from pathlib import Path
 
 VERSAO_ESQUEMA = 7
 
-TABELAS = """
+TABELAS_INICIO = """
 CREATE TABLE IF NOT EXISTS metadados (
     chave TEXT PRIMARY KEY,
     valor TEXT
@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS rnc (
     excluida_por TEXT
 );
 
+"""
+
+TABELA_DEVOLUCAO = """
 -- Devolução de material (RRDM, substitui a RQ66): registro próprio desde a versão 7, com
 -- cliente, motivo e Lixeira. rnc_id só nas antigas (eram ligadas a uma RNC).
 CREATE TABLE IF NOT EXISTS devolucao (
@@ -102,7 +105,9 @@ CREATE TABLE IF NOT EXISTS devolucao (
     alterado_por TEXT DEFAULT '',
     alterado_em TEXT DEFAULT ''
 );
+"""
 
+TABELAS_FIM = """
 CREATE TABLE IF NOT EXISTS devolucao_pesagem (
     devolucao_id INTEGER NOT NULL REFERENCES devolucao(id) ON DELETE CASCADE,
     ordem INTEGER NOT NULL,
@@ -186,6 +191,9 @@ CREATE TABLE IF NOT EXISTS licao (
 """
 
 
+TABELAS = TABELAS_INICIO + TABELA_DEVOLUCAO + TABELAS_FIM
+
+
 def conectar(caminho: Path) -> sqlite3.Connection:
     """Abre o banco no modo seguro para pasta de rede (journal tradicional, nunca WAL)."""
     conexao = sqlite3.connect(caminho, timeout=10)
@@ -214,10 +222,7 @@ def _separar_devolucao(conexao: sqlite3.Connection) -> None:
     try:
         with conexao:
             conexao.execute("ALTER TABLE devolucao RENAME TO devolucao_v6")
-            conexao.executescript(TABELAS.split("CREATE TABLE IF NOT EXISTS devolucao (")[0][:0]
-                                  + "CREATE TABLE IF NOT EXISTS devolucao ("
-                                  + TABELAS.split("CREATE TABLE IF NOT EXISTS devolucao (")[1]
-                                  .split(");")[0] + ");")
+            conexao.executescript(TABELA_DEVOLUCAO)
             comuns = [c for c in ("id", "rnc_id", "numero", "nf_cliente", "quantidade_kg",
                                   "autorizado_por", "motorista", "analise",
                                   "analise_responsavel", "analise_data", "disposicao_diretoria",

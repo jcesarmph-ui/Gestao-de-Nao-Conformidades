@@ -22,8 +22,8 @@ from PySide6.QtWidgets import (
 )
 
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
+from gestao_rnc.interface.componentes import CampoData, _data_do_texto, _data_para_tela
 from gestao_rnc.interface.estilo import CORES, estilo
-from gestao_rnc.interface.janela_devolucao import CampoData, _data_do_texto, _data_para_tela
 from gestao_rnc.interface.tema_icones import por_icone
 from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
 from gestao_rnc.regras.codigos import DEFEITOS, defeito_por_extenso

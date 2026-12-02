@@ -34,10 +34,14 @@ from PySide6.QtWidgets import (
 )
 
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
-from gestao_rnc.interface.componentes import CampoComSugestoes
+from gestao_rnc.interface.componentes import (
+    CampoComSugestoes,
+    CampoData,
+    _data_do_texto,
+    _data_para_tela,
+)
 from gestao_rnc.interface.estilo import CORES, estilo
 from gestao_rnc.interface.ishikawa import DiagramaIshikawa
-from gestao_rnc.interface.janela_devolucao import CampoData, _data_do_texto, _data_para_tela
 from gestao_rnc.interface.janela_licao import JanelaLicao
 from gestao_rnc.interface.tema_icones import por_icone
 from gestao_rnc.regras.acao_corretiva import (

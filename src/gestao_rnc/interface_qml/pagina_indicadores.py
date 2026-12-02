@@ -28,7 +28,25 @@ DICAS = {
     "Escape": "Escape = o CLIENTE achou o problema (escapou da MG). Quanto menor, melhor: "
               "a inspeção interna pegou antes",
     "Defeito que mais aparece": "O primeiro do Pareto: por onde começar",
+    "Devoluções": "Devoluções de material (RRDM) recebidas no período",
+    "Quantidade devolvida": "Soma do peso devolvido no período (kg)",
+    "Clientes": "Quantos clientes / fornecedores diferentes devolveram material",
+    "Motivo que mais aparece": "O primeiro do Pareto: por onde começar",
 }
+
+
+TIPOS = ("RNCP", "RRDM")
+# O que muda no texto conforme o registro escolhido (RNC de produto × devolução).
+TEXTOS = (
+    {"registro": "RNCs", "pareto": "Pareto dos defeitos", "vazio_pareto":
+     "Nenhuma RNC com defeito no período.", "mes": "RNCs por mês (últimos 12 meses)",
+     "vazio_mes": "Nenhuma RNC nos últimos 12 meses.", "mais": "Defeito que mais aparece",
+     "dica_mes": "Para ver se as RNCs estão caindo depois das ações (o C do PDCA: checar)."},
+    {"registro": "devoluções", "pareto": "Pareto dos motivos", "vazio_pareto":
+     "Nenhuma devolução com motivo no período.", "mes": "Devoluções por mês (últimos 12 meses)",
+     "vazio_mes": "Nenhuma devolução nos últimos 12 meses.", "mais": "Motivo que mais aparece",
+     "dica_mes": "Para ver se as devoluções estão caindo (o C do PDCA: checar)."},
+)
 
 
 def _barras_para_qml(barras: list[ind.Barra], destacar: int) -> list[dict]:
@@ -47,6 +65,7 @@ class Indicadores(QObject):
         super().__init__()
         self.pagina = pagina
         self._periodo = PERIODO_PADRAO
+        self._tipo = 0   # 0 = RNCP, 1 = RRDM
         self._dados: dict = {"cartoes": [], "pareto": [], "meses": [], "rankings": [],
                              "contagem": ""}
         self._exportado = ""
@@ -59,6 +78,18 @@ class Indicadores(QObject):
     @Property(int, notify=mudou)
     def periodo(self) -> int:
         return self._periodo
+
+    @Property("QVariantList", constant=True)
+    def tipos(self) -> list[str]:
+        return list(TIPOS)
+
+    @Property(int, notify=mudou)
+    def tipo(self) -> int:
+        return self._tipo
+
+    @Property("QVariantMap", notify=mudou)
+    def textos(self) -> dict:
+        return TEXTOS[self._tipo]
 
     @Property("QVariantList", notify=mudou)
     def cartoes(self) -> list[dict]:
@@ -93,6 +124,11 @@ class Indicadores(QObject):
         self._periodo = numero
         self.preencher()
 
+    @Slot(int)
+    def escolherTipo(self, numero: int) -> None:  # noqa: N802
+        self._tipo = numero
+        self.preencher()
+
     @Slot()
     def exportar(self) -> None:
         self.pagina.exportar()
@@ -102,7 +138,9 @@ class Indicadores(QObject):
         self.mudou.emit()
 
     def preencher(self) -> None:
-        todas = self.pagina.todas
+        devolucao = self._tipo == 1
+        textos = TEXTOS[self._tipo]
+        todas = self.pagina.todas_devolucoes if devolucao else self.pagina.todas
         hoje = self.pagina.hoje or datetime.date.today()
         rncs = ind.do_periodo(todas, ind.PERIODOS[self._periodo][1], hoje)
         resumo = ind.resumo(rncs)
@@ -111,20 +149,29 @@ class Indicadores(QObject):
         if pareto:
             primeiro = pareto[0]
             defeito = (f"{primeiro.porcento:.0f}%",
-                       f"{primeiro.nome} ({primeiro.quantidade} RNCs)")
+                       f"{primeiro.nome} ({primeiro.quantidade} {textos['registro']})")
         else:
             defeito = ("—", "")
         if resumo.sem_defeito:
             defeito = (defeito[0], (defeito[1] + " — " if defeito[1] else "")
-                       + f"{resumo.sem_defeito} sem defeito escolhido")
-        valores = {
-            "RNCs": (str(resumo.total),
-                     f"{resumo.com_devolucao} com devolução" if resumo.total else ""),
-            "Quantidade envolvida": (kg_para_tela(resumo.kg) or "0", "kg"),
-            "Escape": (ind.porcento_para_tela(resumo.escape_porcento),
-                       f"{resumo.escape} achadas pelo cliente" if resumo.total else ""),
-            "Defeito que mais aparece": defeito,
-        }
+                       + f"{resumo.sem_defeito} sem {'motivo' if devolucao else 'defeito'} "
+                       "escolhido")
+        if devolucao:
+            clientes = len({r.cliente for r in rncs if r.cliente})
+            valores = {
+                "Devoluções": (str(resumo.total), ""),
+                "Quantidade devolvida": (kg_para_tela(resumo.kg) or "0", "kg"),
+                "Clientes": (str(clientes), "diferentes" if resumo.total else ""),
+                "Motivo que mais aparece": defeito,
+            }
+        else:
+            valores = {
+                "RNCs": (str(resumo.total), ""),
+                "Quantidade envolvida": (kg_para_tela(resumo.kg) or "0", "kg"),
+                "Escape": (ind.porcento_para_tela(resumo.escape_porcento),
+                           f"{resumo.escape} achadas pelo cliente" if resumo.total else ""),
+                "Defeito que mais aparece": defeito,
+            }
         barras = juntar_demais(pareto)
         vitais = min(len(ind.poucos_que_mais_pesam(pareto)), len(barras))
         meses = ind.por_mes(todas, hoje)
@@ -132,7 +179,8 @@ class Indicadores(QObject):
         rankings = []
         for titulo, primeira, lista in (
                 ("Por origem", "Origem", ind.por_origem(rncs)),
-                ("Por família de defeito", "Família", ind.pareto_familias(com_defeito)),
+                ("Por família de " + ("motivo" if devolucao else "defeito"), "Família",
+             ind.pareto_familias(com_defeito)),
                 ("Por cliente / fornecedor", "Cliente / fornecedor", ind.por_cliente(rncs))):
             rankings.append({"titulo": titulo, "primeira": primeira, "linhas": [
                 {"nome": b.nome, "quantidade": str(b.quantidade),
@@ -145,7 +193,7 @@ class Indicadores(QObject):
             "meses": [{"nome": m, "quantidade": n, "fracao": n / maior_mes, "destaque": True,
                        "acumulado": 0} for m, n in meses],
             "rankings": rankings,
-            "contagem": f"{resumo.total} de {len(todas)} RNCs",
+            "contagem": f"{resumo.total} de {len(todas)} {textos['registro']}",
         }
         self.mudou.emit()
 
@@ -160,6 +208,7 @@ class PaginaIndicadoresQml(QQuickWidget):
         self.repo = repo
         self.hoje = hoje
         self.todas: list = []
+        self.todas_devolucoes: list = []
         self.pasta_exportada: Path | None = None
         self.indicadores = Indicadores(self)
         self.setResizeMode(QQuickWidget.SizeRootObjectToView)
@@ -174,6 +223,7 @@ class PaginaIndicadoresQml(QQuickWidget):
 
     def atualizar(self) -> None:
         self.todas = self.repo.listar_rncs()
+        self.todas_devolucoes = self.repo.listar_devolucoes()
         self.indicadores.preencher()
 
     def definir_modo(self, pode_editar: bool) -> None:
@@ -193,6 +243,6 @@ class PaginaIndicadoresQml(QQuickWidget):
             return
         self.pasta_exportada = pasta
         self.indicadores.avisar_exportacao(
-            f"Exportado em {pasta}: rncs.csv, acoes_corretivas.csv e acao_rnc.csv. No Power BI: "
-            "Obter dados → Texto/CSV. Exportar de novo substitui os arquivos e o Power BI "
-            "atualiza com o botão Atualizar.", False)
+            f"Exportado em {pasta}: rncs.csv, devolucoes.csv, acoes_corretivas.csv e "
+            "acao_rnc.csv. No Power BI: Obter dados → Texto/CSV. Exportar de novo substitui os "
+            "arquivos e o Power BI atualiza com o botão Atualizar.", False)
