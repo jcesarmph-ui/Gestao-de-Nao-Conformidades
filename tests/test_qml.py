@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from gestao_rnc.dados.repositorio import Repositorio
 from gestao_rnc.interface_qml.app import JanelaQml
 from gestao_rnc.interface_qml.ponte import PAGINAS, Ponte
+from gestao_rnc.regras.devolucao import Devolucao
 from gestao_rnc.regras.rnc import Rnc
 
 HOJE = datetime.date(2026, 11, 27)
@@ -24,15 +25,15 @@ def repo(tmp_path):
         yield repositorio
 
 
-def _rnc(repo, defeito="SUP-01", devolucao=False, dia=HOJE):
+def _rnc(repo, defeito="SUP-01", dia=HOJE):
     return repo.incluir_rnc(Rnc(numero="", chegada=datetime.datetime.combine(
-        dia, datetime.time(8)), cliente="Cliente Alfa", defeito=defeito,
-        teve_devolucao=devolucao))
+        dia, datetime.time(8)), cliente="Cliente Alfa", defeito=defeito))
 
 
 def test_ponte_painel(app, repo, tmp_path):
-    _rnc(repo, devolucao=True)
     _rnc(repo)
+    _rnc(repo)
+    repo.salvar_devolucao(Devolucao(cliente="Cliente Alfa", recebida_em=HOJE))
     _rnc(repo, "DIM-01", dia=datetime.date(2025, 6, 1))   # ano passado: fora do Pareto do ano
     ponte = Ponte(repo, tmp_path, hoje=HOJE)
     cartoes = {c["nome"]: c["valor"] for c in ponte.cartoes}
@@ -59,7 +60,7 @@ def test_menu_troca_a_pagina_na_mesma_janela(app, repo, tmp_path):
     janela.ponte.abrirPagina(1)                 # clique em "RNCs" no menu QML
     assert janela.paginas.currentWidget() is janela.pagina_rncs
     assert janela.ponte.paginaAtual == 1
-    janela.ponte.abrirPagina(4)
+    janela.ponte.abrirPagina(5)
     assert janela.paginas.currentWidget() is janela.pagina_indicadores
     janela.abrir_pagina(0)                      # voltar ao Painel acende a pílula certa
     assert janela.ponte.paginaAtual == 0
@@ -145,17 +146,19 @@ def test_ficha_qml_modo_consulta(app, repo, tmp_path):
     janela.close()
 
 
-def test_devolucao_qml_na_mesma_janela(app, repo, tmp_path):
-    rnc = _rnc(repo, devolucao=True)
+def test_devolucao_qml_registro_proprio(app, repo, tmp_path, monkeypatch):
     janela = JanelaQml(repo, tmp_path)
-    janela.abrir_ficha(rnc)
-    assert janela.ficha.botaoDevolucao == "Abrir ficha da devolução"
-    versao = repo.listar_rncs()[0].versao
-    janela.ficha.abrirDevolucao()
-    assert repo.listar_rncs()[0].versao == versao   # sem mudança na RNC: não grava à toa
+    janela.ponte.abrirPagina(2)                  # menu "Devoluções"
+    assert janela.paginas.currentWidget() is janela.pagina_devolucoes
+    assert janela.pagina_devolucoes.lista.contagem == "0 devoluções"
+    janela.pagina_devolucoes.lista.abrir(0)      # NOVA RRDM
     assert janela.paginas.currentWidget() is janela.devolucao_qml
     dev = janela.devolucao
-    assert dev.numero == "RRDM 003/26" and dev.nova and dev.rncNumero == rnc.numero
+    assert dev.campos["numero"] == "001/26" and dev.nova and dev.titulo == "RRDM 001/26"
+    assert not dev.salvar() and "Falta o cliente" in dev.erros      # data já vem de hoje
+    dev.definir("cliente", "Cliente Alfa")
+    dev.definir("motivo", "SUP-01")
+    dev.definir("lote", "MG-20123")
     dev.definir("quantidade", "1.000")
     dev.definir("p0_bruto", "700")
     dev.definir("p0_tara", "50")
@@ -167,12 +170,25 @@ def test_devolucao_qml_na_mesma_janela(app, repo, tmp_path):
     dev.definir("p1_tara", "")
     dev.definir("fat_sefaz", True)
     dev.definir("recebida", "20/11/2026")
+    monkeypatch.setattr("gestao_rnc.interface_qml.ficha_devolucao.QMessageBox.exec",
+                        lambda self: 0)   # "cliente novo": a caixa não deve travar o teste
+    monkeypatch.setattr("gestao_rnc.interface_qml.ficha_devolucao.QMessageBox.clickedButton",
+                        lambda self: self.buttons()[0])
     assert dev.salvar()
-    assert janela.paginas.currentWidget() is janela.ficha_qml   # voltou à RNC
-    assert janela.ficha.botaoDevolucao == "Abrir ficha da devolução (RRDM 003/26)"
-    gravada = repo.obter_devolucao(rnc.id)
+    assert janela.paginas.currentWidget() is janela.pagina_devolucoes   # voltou à lista
+    assert janela.pagina_devolucoes.lista.contagem == "1 devolução"
+    gravada = repo.listar_devolucoes()[0]
     assert gravada.fat_sefaz and gravada.recebida_em == datetime.date(2026, 11, 20)
+    assert gravada.cliente == "Cliente Alfa" and gravada.motivo == "SUP-01"
     assert [p.liquido_kg for p in gravada.pesagens] == [650, 300]
+    # número editável: repetir o de outra devolução é recusado
+    janela.pagina_devolucoes.lista.abrir(0)
+    outra = janela.devolucao
+    outra.definir("cliente", "Cliente Alfa")
+    outra.definir("numero", "1/26")                 # a primeira já é 001/26
+    assert not outra.salvar() and "já é de outra devolução" in outra.erros
+    outra.definir("numero", "015/26")
+    assert outra.salvar() and repo.proximo_rrdm(2026) == "016/26"
     janela.close()
 
 
@@ -208,7 +224,7 @@ def test_acao_qml_pela_rnc_e_pela_lista(app, repo, tmp_path):
     assert gravada.ishikawa == {"Material": ["Plástico rasgado", "Sobra velha"]}
     assert gravada.equipe == ["Ana Qualidade"] and gravada.tarefas[0].custo == 350
     assert gravada.porques_ocorrencia == ["Umidade entrou"]
-    janela.abrir_pagina(2)                                           # lista de ações
+    janela.abrir_pagina(3)                                           # lista de ações
     janela.pagina_acoes.abrir(gravada)
     assert janela.paginas.currentWidget() is janela.acao_qml
     janela.acao.voltar()
@@ -225,7 +241,7 @@ def test_listas_de_acoes_e_licoes_e_ficha_da_licao(app, repo, tmp_path):
     assert acoes.lista.contagem == "1 ação"
     acoes.lista.pesquisar("sobras")
     assert [li["titulo"] for li in acoes.lista.linhas] == ["Oxidação nas sobras"]
-    janela.abrir_pagina(2)
+    janela.abrir_pagina(3)
     acoes.lista.abrir(acoes.lista.linhas[0]["id"])
     assert janela.paginas.currentWidget() is janela.acao_qml
     janela.acao.abrirLicao()                                     # D8 → lição já preenchida
@@ -238,7 +254,7 @@ def test_listas_de_acoes_e_licoes_e_ficha_da_licao(app, repo, tmp_path):
     assert janela.paginas.currentWidget() is janela.acao_qml     # voltou ao D8
     assert janela.acao.botaoLicao == "Abrir lição aprendida"
     assert janela.pagina_licoes.lista.contagem == "1 lição"
-    janela.abrir_pagina(3)
+    janela.abrir_pagina(4)
     janela.pagina_licoes.lista.abrir(0)                          # NOVA LIÇÃO
     assert janela.licao.nova and not janela.licao.salvar()       # falta o título
     assert "título" in janela.licao.erros
@@ -324,3 +340,62 @@ def test_duas_pessoas_na_mesma_rnc(app, repo, tmp_path, monkeypatch):
     assert janela.ficha.salvar()
     assert repo.obter_rnc(rnc.id).lote == "MG-MEU"
     assert repo.obter_rnc(rnc.id).alterado_por == "qualidade1 - PC-1"
+
+
+def test_numero_da_rnc_pode_ser_mudado(app, repo, tmp_path):
+    """Pedido de 2026-12-02: o programa sugere o número, mas a pessoa sempre pode mudar."""
+    janela = JanelaQml(repo, tmp_path, identidade=("qualidade1", "PC-1"))
+    ano = datetime.date.today().year % 100
+    janela.abrir_ficha(None)
+    ficha = janela.ficha
+    assert ficha.campos["numero"] == f"001/{ano}"
+    ficha.definir("cliente", "Cliente Alfa")
+    ficha.confirmou_nome_novo = True
+    ficha.definir("numero", f"130/{ano}")
+    assert ficha.salvar()
+    primeira = repo.listar_rncs()[0]
+    assert primeira.numero == f"130/{ano}"
+    # A próxima continua a partir do maior número do ano.
+    janela.abrir_ficha(None)
+    assert janela.ficha.campos["numero"] == f"131/{ano}"
+    # Número repetido: erro em vermelho e nada é gravado.
+    janela.ficha.definir("cliente", "Cliente Alfa")
+    janela.ficha.definir("numero", f"130/{ano}")
+    assert not janela.ficha.salvar()
+    assert "já é de outra RNC" in janela.ficha.erros and len(repo.listar_rncs()) == 1
+    # Formato errado também é erro; "5/26" vira "005/26".
+    janela.ficha.definir("numero", "130")
+    assert not janela.ficha.salvar()
+    assert "NNN/AA" in janela.ficha.erros
+    janela.ficha.definir("numero", f"5/{ano}")
+    assert janela.ficha.salvar()
+    assert janela.ficha.campos["numero"] == f"005/{ano}"
+    # Uma RNC que já existe também pode mudar de número.
+    janela.abrir_ficha(repo.obter_rnc(primeira.id))
+    janela.ficha.definir("numero", f"200/{ano}")
+    assert janela.ficha.salvar()
+    assert repo.obter_rnc(primeira.id).numero == f"200/{ano}"
+
+
+def test_indicadores_rrdm_e_lixeira_com_devolucao(app, repo, tmp_path):
+    for cliente, motivo in (("Cliente Alfa", "SUP-01"), ("Cliente Alfa", "SUP-01"),
+                            ("Cliente Beta", "DIM-01")):
+        repo.salvar_devolucao(Devolucao(cliente=cliente, motivo=motivo, recebida_em=HOJE,
+                                        quantidade_kg=100))
+    janela = JanelaQml(repo, tmp_path)
+    ind = janela.pagina_indicadores.indicadores
+    ind.escolherTipo(1)                                       # RRDM
+    cartoes = {c["nome"]: c["valor"] for c in ind.cartoes}
+    assert cartoes["Devoluções"] == "3" and cartoes["Clientes"] == "2"
+    assert ind.textos["pareto"] == "Pareto dos motivos"
+    assert ind.pareto[0]["nome"].startswith("SUP-01") and ind.pareto[0]["quantidade"] == 2
+    ind.escolherTipo(0)
+    assert ind.cartoes[0]["nome"] == "RNCs"
+    primeira = repo.listar_devolucoes()[0]
+    repo.excluir_devolucao(primeira.id, "ana")
+    janela.atualizar_dados()
+    linhas = janela.pagina_lixeira.lixeira.linhas
+    assert [li["nomeTipo"] for li in linhas] == ["Devolução (RRDM)"]
+    janela.pagina_lixeira.restaurar(linhas[0])
+    assert len(repo.listar_devolucoes()) == 3
+    janela.close()

@@ -102,20 +102,18 @@ class Resumo:
     kg: float
     escape: int                 # detectadas pelo cliente
     escape_porcento: float | None   # None = nenhuma RNC com "detectado por" preenchido
-    com_devolucao: int
     sem_defeito: int            # RNCs sem código de defeito (não entram direito no Pareto)
 
 
 def resumo(rncs: Iterable[Rnc]) -> Resumo:
     rncs = list(rncs)
-    informadas = [r for r in rncs if r.detectado_por]
+    informadas = [r for r in rncs if getattr(r, "detectado_por", None)]
     escape = sum(1 for r in informadas if r.detectado_por == "Cliente")
     return Resumo(
         total=len(rncs),
         kg=sum(r.quantidade_kg or 0 for r in rncs),
         escape=escape,
         escape_porcento=100 * escape / len(informadas) if informadas else None,
-        com_devolucao=sum(1 for r in rncs if r.teve_devolucao),
         sem_defeito=sum(1 for r in rncs if not r.defeito),
     )
 

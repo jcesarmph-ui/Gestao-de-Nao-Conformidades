@@ -13,7 +13,35 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 14
         spacing: 8
-        Text { text: "Período:"; color: cor.dica; font.pixelSize: 15; Layout.rightMargin: 4 }
+        Text { text: "Registro:"; color: cor.dica; font.pixelSize: 15; Layout.rightMargin: 4 }
+        Repeater {
+            model: indicadores.tipos
+            delegate: Rectangle {
+                required property string modelData
+                required property int index
+                readonly property bool escolhido: indicadores.tipo === index
+                implicitWidth: nomeTipo.implicitWidth + 32
+                implicitHeight: 40
+                radius: 20
+                color: escolhido ? cor.pilula : (toqueTipo.containsMouse ? cor.mouse : cor.cartao)
+                Text {
+                    id: nomeTipo
+                    anchors.centerIn: parent
+                    text: modelData
+                    color: escolhido ? cor.pilulaTexto : cor.texto
+                    font.pixelSize: 15; font.bold: escolhido
+                }
+                MouseArea {
+                    id: toqueTipo
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: indicadores.escolherTipo(index)
+                }
+            }
+        }
+        Text { text: "Período:"; color: cor.dica; font.pixelSize: 15
+               Layout.leftMargin: 14; Layout.rightMargin: 4 }
         Repeater {
             model: indicadores.periodos
             delegate: Rectangle {
@@ -49,7 +77,7 @@ ColumnLayout {
             HoverHandler { id: mouseExportar }
             ToolTip.visible: mouseExportar.hovered
             ToolTip.delay: 400
-            ToolTip.text: "Grava as tabelas de RNCs e ações corretivas (CSV) numa pasta, para "
+            ToolTip.text: "Grava as tabelas de RNCs, devoluções e ações corretivas (CSV) numa pasta, para "
                           + "abrir no Power BI (Obter dados → Texto/CSV) ou no Excel."
         }
     }
@@ -100,14 +128,14 @@ ColumnLayout {
         spacing: 16
         Repeater {
             model: [
-                {titulo: "Pareto dos defeitos", pareto: true,
-                 dica: "Os defeitos do que mais acontece para o que menos acontece. A linha "
+                {titulo: indicadores.textos.pareto, pareto: true,
+                 dica: "Os itens do que mais acontece para o que menos acontece. A linha "
                        + "mostra a % acumulada; as barras em destaque somam até 80% — é por "
                        + "elas que vale começar a ação corretiva.",
-                 vazio: "Nenhuma RNC com defeito no período."},
-                {titulo: "RNCs por mês (últimos 12 meses)", pareto: false,
-                 dica: "Para ver se as RNCs estão caindo depois das ações (o C do PDCA: checar).",
-                 vazio: "Nenhuma RNC nos últimos 12 meses."}
+                 vazio: indicadores.textos.vazio_pareto},
+                {titulo: indicadores.textos.mes, pareto: false,
+                 dica: indicadores.textos.dica_mes,
+                 vazio: indicadores.textos.vazio_mes}
             ]
             delegate: Rectangle {
                 required property var modelData
@@ -159,7 +187,7 @@ ColumnLayout {
                     Text { text: caixa.modelData.titulo; color: cor.texto; font.pixelSize: 18
                            font.bold: true; Layout.bottomMargin: 8 }
                     Repeater {
-                        model: [{nome: caixa.modelData.primeira, quantidade: "RNCs",
+                        model: [{nome: caixa.modelData.primeira, quantidade: indicadores.textos.registro,
                                  porcento: "%", kg: "kg", cabecalho: true}]
                                 .concat(caixa.modelData.linhas)
                         delegate: Rectangle {

@@ -31,7 +31,7 @@ from gestao_rnc.regras.codigos import (
     ORIGENS,
     defeito_por_extenso,
 )
-from gestao_rnc.regras.devolucao import numero_por_extenso as numero_rrdm
+from gestao_rnc.regras.numeracao import formatar, separar
 from gestao_rnc.regras.prazos import prazo_avaliacao
 from gestao_rnc.regras.rnc import (
     Rnc,
@@ -43,7 +43,8 @@ from gestao_rnc.regras.rnc import (
 )
 
 DICAS = {
-    "numero": "Número dado pelo programa: escreva-o na folha de papel antes de digitalizar.",
+    "numero": ("Número sugerido pelo programa (dá para mudar). Depois o programa continua a "
+                   "partir do maior número do ano. Escreva-o na folha antes de digitalizar."),
     "operacao": "Serviço: a bobina é do cliente, a MG só corta. "
                 "Venda: a MG compra, corta e vende.",
     "detectado": "Quem achou o problema. Achado pelo cliente = escape (a falha passou por nós).",
@@ -53,14 +54,12 @@ DICAS = {
     "parado": "Com o cliente parado, o prazo para avaliar o material cai de 4 h para 2 h.",
     "prazo": "4 horas úteis desde a chegada (2 h com o cliente parado). "
              "Horário útil: segunda a sexta, 7h–12h e 13h–17h.",
-    "devolucao": "Ficha do recebimento da devolução (RQ66): pesagem, análise, diretoria e "
-                 "faturamento.",
     "acao": "Ação corretiva (8D): descobrir a causa raiz e impedir que o problema volte.",
 }
 TEXTOS = ("chegada", "nf", "of", "cliente", "produto", "lote", "quantidade", "descricao",
           "aprovada", "reprovada")
 LISTAS = ("operacao", "detectado", "origem", "defeito", "disposicao")
-CAIXAS = ("parado", "devolucao")
+CAIXAS = ("parado",)
 
 
 def _opcoes(valores: list[str]) -> list[dict]:
@@ -86,8 +85,7 @@ class FichaRnc(QObject):
         self.confirmou_nome_novo = False
         self.nomes: list[str] = []
         self._erros: list[str] = []
-        self.ultima_devolucao = self.ultima_acao = self.ultimas_licoes = None
-        self.ao_abrir_devolucao = None   # a janela QML abre a devolução como página
+        self.ultima_acao = self.ultimas_licoes = None
         self.ao_abrir_acao = None        # ... e a ação corretiva
         self.abrir(None)
 
@@ -105,7 +103,9 @@ class FichaRnc(QObject):
         self.alterado = self.gravou = False
         self._erros = []
         r = rnc
+        self.sugerido = self.numero
         self.valores = {
+            "numero": self.numero,
             "chegada": (r.chegada if r else agora).strftime("%d/%m/%Y %H:%M"),
             "parado": bool(r and r.cliente_parado), "nf": r.nf if r else "",
             "of": r.of if r else "", "cliente": r.cliente if r else "",
@@ -117,7 +117,6 @@ class FichaRnc(QObject):
             "disposicao": r.disposicao if r else None,
             "aprovada": kg_para_tela(r.aprovada_kg) if r else "",
             "reprovada": kg_para_tela(r.reprovada_kg) if r else "",
-            "devolucao": bool(r and r.teve_devolucao),
         }
         self.carregou.emit()
         self.mudou.emit()
@@ -198,23 +197,6 @@ class FichaRnc(QObject):
         return bool(self.pdf_escolhido or (self.rnc and self.rnc.pdf))
 
     @Property(str, notify=mudou)
-    def botaoDevolucao(self) -> str:  # noqa: N802
-        """Texto do botão da devolução ("" = escondido)."""
-        gravada = self._devolucao_gravada()
-        if not self.valores["devolucao"] or not (self.pode_editar or gravada):
-            return ""
-        return (f"Abrir ficha da devolução ({numero_rrdm(gravada.numero)})" if gravada
-                else "Abrir ficha da devolução")
-
-    @Property(str, notify=mudou)
-    def avisoDevolucao(self) -> str:  # noqa: N802
-        gravada = self._devolucao_gravada()
-        if gravada and not self.valores["devolucao"]:
-            return (f"⚠ Esta RNC já tem a ficha da devolução {numero_rrdm(gravada.numero)}: "
-                    "ela não é apagada ao desmarcar.")
-        return ""
-
-    @Property(str, notify=mudou)
     def botaoAcao(self) -> str:  # noqa: N802
         ligadas = self._acoes_ligadas()
         if not (self.pode_editar or ligadas):
@@ -246,6 +228,8 @@ class FichaRnc(QObject):
             valor = None
         self.valores[campo] = valor
         self.alterado = True
+        if campo == "numero":
+            self.numero = valor.strip()
         if campo == "cliente":
             self.confirmou_nome_novo = False
         self.mudou.emit()
@@ -332,21 +316,6 @@ class FichaRnc(QObject):
         return self._gravar()
 
     @Slot()
-    def abrirDevolucao(self) -> None:  # noqa: N802
-        """Abre (ou cria) a ficha da devolução. RNC nova é gravada antes, para ter o vínculo."""
-        from gestao_rnc.interface.janela_devolucao import JanelaDevolucao
-
-        if not self._gravar_se_preciso():
-            return
-        if self.ao_abrir_devolucao is not None:
-            self.ao_abrir_devolucao(self.rnc, self.pode_editar)
-            return
-        ficha = JanelaDevolucao(self.repo, self.rnc, self.pode_editar, parent=self.janela)
-        self.ultima_devolucao = ficha
-        ficha.exec()
-        self.mudou.emit()
-
-    @Slot()
     def abrirAcao(self) -> None:  # noqa: N802
         from gestao_rnc.interface.janela_acao import JanelaAcao
 
@@ -390,14 +359,18 @@ class FichaRnc(QObject):
         chegada = data_hora_do_texto(v["chegada"])
         if chegada is None and v["chegada"].strip():
             erros.append("Data da chegada inválida: use dd/mm/aaaa hh:mm.")
+        partes = separar(v["numero"])
+        numero = formatar(*partes) if partes else v["numero"].strip()
+        if partes and self.repo.numero_em_uso(numero, self.rnc.id if self.rnc else None):
+            erros.append(f"O número {numero} já é de outra RNC (veja também a Lixeira).")
         base = self.rnc
         rnc = Rnc(
-            numero=self.numero, chegada=chegada, cliente=v["cliente"], defeito=v["defeito"],
+            numero=numero, chegada=chegada, cliente=v["cliente"], defeito=v["defeito"],
             origem=v["origem"], detectado_por=v["detectado"], cliente_parado=v["parado"],
             operacao=v["operacao"], produto=v["produto"], lote=v["lote"],
             quantidade_kg=kg["quantidade"], descricao=v["descricao"],
             disposicao=v["disposicao"], aprovada_kg=kg["aprovada"],
-            reprovada_kg=kg["reprovada"], teve_devolucao=v["devolucao"], nf=v["nf"], of=v["of"],
+            reprovada_kg=kg["reprovada"], nf=v["nf"], of=v["of"],
             pdf=base.pdf if base else None,
             lancado_por=base.lancado_por if base else getpass.getuser(),
             criado_em=base.criado_em if base else None, id=base.id if base else None,
@@ -438,7 +411,8 @@ class FichaRnc(QObject):
             self.confirmou_nome_novo = True
         try:
             if rnc.id is None:
-                rnc = self.repo.incluir_rnc(rnc)
+                rnc = self.repo.incluir_rnc(
+                    rnc, numero_digitado=rnc.numero != self.sugerido)
             else:
                 resultado = conflito.gravar(
                     self.janela, f"RNC {rnc.numero}",
@@ -456,6 +430,9 @@ class FichaRnc(QObject):
             return False
         self.rnc = rnc
         self.numero = rnc.numero   # outro computador pode ter usado o número antes
+        if self.valores["numero"] != rnc.numero:
+            self.valores["numero"] = rnc.numero
+            self.carregou.emit()
         self.pdf_escolhido = None
         self.alterado = False
         self.gravou = True
@@ -463,8 +440,6 @@ class FichaRnc(QObject):
         self.mudou.emit()
         return True
 
-    def _devolucao_gravada(self):
-        return self.repo.obter_devolucao(self.rnc.id) if self.rnc and self.rnc.id else None
 
     def _acoes_ligadas(self) -> list[tuple[int, str]]:
         if self.rnc is None or self.rnc.id is None:

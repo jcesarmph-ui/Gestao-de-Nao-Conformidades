@@ -245,7 +245,7 @@ class PaginaIndicadores(QWidget):
         resumo = ind.resumo(rncs)
         self.contagem.setText(f"{resumo.total} de {len(self.todas)} RNCs")
         self._cartao("RNCs", str(resumo.total),
-                     f"{resumo.com_devolucao} com devolução" if resumo.total else "")
+                     "")
         self._cartao("Quantidade envolvida", kg_para_tela(resumo.kg) or "0", "kg")
         self._cartao("Escape", ind.porcento_para_tela(resumo.escape_porcento),
                      f"{resumo.escape} achadas pelo cliente" if resumo.total else "")

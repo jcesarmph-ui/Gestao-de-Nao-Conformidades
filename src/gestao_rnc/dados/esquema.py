@@ -4,15 +4,16 @@ Fase 0.1: informações do banco (`metadados`) e a trava de edição. Fase 0.2 (
 Fase 0.3 (versão 3): NF e OF na RNC, `devolucao` (RQ66) e `devolucao_pesagem`.
 Fase 0.4 (versão 4): ação corretiva 8D (`acao_corretiva` e tabelas ligadas).
 Fase 0.5 (versão 5): lições aprendidas (`licao`).
+Versão 7 (programa 1.2.0): a devolução vira registro próprio, sem precisar de RNC.
 A versão do esquema fica em `metadados`.
 """
 
 import sqlite3
 from pathlib import Path
 
-VERSAO_ESQUEMA = 6
+VERSAO_ESQUEMA = 7
 
-TABELAS = """
+TABELAS_INICIO = """
 CREATE TABLE IF NOT EXISTS metadados (
     chave TEXT PRIMARY KEY,
     valor TEXT
@@ -61,11 +62,23 @@ CREATE TABLE IF NOT EXISTS rnc (
     excluida_por TEXT
 );
 
--- Ficha da devolução (RQ66): uma por RNC; vai e volta da Lixeira junto com a RNC.
+"""
+
+TABELA_DEVOLUCAO = """
+-- Devolução de material (RRDM, substitui a RQ66): registro próprio desde a versão 7, com
+-- cliente, motivo e Lixeira. rnc_id só nas antigas (eram ligadas a uma RNC).
 CREATE TABLE IF NOT EXISTS devolucao (
     id INTEGER PRIMARY KEY,
-    rnc_id INTEGER NOT NULL UNIQUE REFERENCES rnc(id) ON DELETE CASCADE,
+    rnc_id INTEGER REFERENCES rnc(id) ON DELETE SET NULL,
     numero TEXT NOT NULL UNIQUE,
+    cliente TEXT NOT NULL DEFAULT '',
+    operacao TEXT,
+    produto TEXT,
+    lote TEXT,
+    motivo TEXT,
+    origem TEXT,
+    descricao TEXT,
+    pdf TEXT,
     nf_cliente TEXT,
     quantidade_kg REAL,
     recebida_em TEXT,
@@ -85,9 +98,16 @@ CREATE TABLE IF NOT EXISTS devolucao (
     faturamento_data TEXT,
     comentarios_financeiro TEXT,
     lancado_por TEXT,
-    criado_em TEXT NOT NULL
+    criado_em TEXT NOT NULL,
+    excluida_em TEXT,
+    excluida_por TEXT,
+    versao INTEGER NOT NULL DEFAULT 0,
+    alterado_por TEXT DEFAULT '',
+    alterado_em TEXT DEFAULT ''
 );
+"""
 
+TABELAS_FIM = """
 CREATE TABLE IF NOT EXISTS devolucao_pesagem (
     devolucao_id INTEGER NOT NULL REFERENCES devolucao(id) ON DELETE CASCADE,
     ordem INTEGER NOT NULL,
@@ -171,6 +191,9 @@ CREATE TABLE IF NOT EXISTS licao (
 """
 
 
+TABELAS = TABELAS_INICIO + TABELA_DEVOLUCAO + TABELAS_FIM
+
+
 def conectar(caminho: Path) -> sqlite3.Connection:
     """Abre o banco no modo seguro para pasta de rede (journal tradicional, nunca WAL)."""
     conexao = sqlite3.connect(caminho, timeout=10)
@@ -187,7 +210,41 @@ def versao(conexao: sqlite3.Connection) -> int:
     return int(linha[0]) if linha else 0
 
 
+def _separar_devolucao(conexao: sqlite3.Connection) -> None:
+    """Versão 6 → 7: a tabela `devolucao` é refeita com os campos próprios. Cada devolução
+    antiga herda da RNC ligada o cliente, a operação, o produto, o lote, o motivo (defeito), a
+    origem e a Lixeira; data do recebimento vazia vira a chegada da RNC."""
+    colunas = {linha[1] for linha in conexao.execute("PRAGMA table_info(devolucao)")}
+    if not colunas or "cliente" in colunas:
+        return
+    conexao.commit()
+    conexao.execute("PRAGMA foreign_keys = OFF")   # senão apagar a tabela velha leva a pesagem
+    try:
+        with conexao:
+            conexao.execute("ALTER TABLE devolucao RENAME TO devolucao_v6")
+            conexao.executescript(TABELA_DEVOLUCAO)
+            comuns = [c for c in ("id", "rnc_id", "numero", "nf_cliente", "quantidade_kg",
+                                  "autorizado_por", "motorista", "analise",
+                                  "analise_responsavel", "analise_data", "disposicao_diretoria",
+                                  "disposicao_responsavel", "disposicao_data", "fat_entrada_nf",
+                                  "fat_novos_lotes", "fat_estorno", "fat_sefaz",
+                                  "faturamento_responsavel", "faturamento_data",
+                                  "comentarios_financeiro", "lancado_por", "criado_em", "versao",
+                                  "alterado_por", "alterado_em") if c in colunas]
+            conexao.execute(
+                f"INSERT INTO devolucao ({', '.join(comuns)}, recebida_em, cliente, operacao, "
+                "produto, lote, motivo, origem, excluida_em, excluida_por) "
+                f"SELECT {', '.join('d.' + c for c in comuns)}, "
+                "COALESCE(d.recebida_em, substr(r.chegada, 1, 10)), COALESCE(r.cliente, ''), "
+                "r.operacao, r.produto, r.lote, r.defeito, r.origem, r.excluida_em, "
+                "r.excluida_por FROM devolucao_v6 d LEFT JOIN rnc r ON r.id = d.rnc_id")
+            conexao.execute("DROP TABLE devolucao_v6")
+    finally:
+        conexao.execute("PRAGMA foreign_keys = ON")
+
+
 def criar_tabelas(conexao: sqlite3.Connection) -> None:
+    _separar_devolucao(conexao)
     conexao.executescript(TABELAS)
     # Versão 2 → 3: NF e OF na RNC (a tabela já existia sem elas).
     colunas = {linha[1] for linha in conexao.execute("PRAGMA table_info(rnc)")}

@@ -1,8 +1,8 @@
-"""Ficha da devolução (RQ66) em QML (fase 0.7): página dentro da janela, aberta pela RNC.
+"""Ficha da devolução (RRDM, ex-RQ66) em QML: página própria, sem precisar de RNC (1.2.0).
 
-Mesmas regras da ficha antiga (`interface/janela_devolucao.py`): tudo opcional; só número
-impossível é erro (vermelho); soma do líquido diferente da quantidade é aviso amarelo; o
-líquido de cada linha da pesagem é calculado (bruto − tara).
+Tudo opcional, menos a data do recebimento e o cliente; número impossível é erro (vermelho);
+soma do líquido diferente da quantidade é aviso amarelo; o líquido de cada linha da pesagem é
+calculado (bruto − tara). O número da RRDM é editável (o programa sugere o próximo).
 
 Usa as mesmas peças de formulário da ficha da RNC (`Campo`, `Marcar`, `CampoData`): no QML
 desta página, o nome `ficha` aponta para este objeto.
@@ -10,13 +10,16 @@ desta página, o nome `ficha` aponta para este objeto.
 
 import datetime
 import getpass
+import os
+from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
 from gestao_rnc.interface_qml import conflito
-from gestao_rnc.regras.codigos import defeito_por_extenso
+from gestao_rnc.regras import padronizacao
+from gestao_rnc.regras.codigos import DEFEITOS, OPERACOES, ORIGENS, defeito_por_extenso
 from gestao_rnc.regras.devolucao import (
     FATURAMENTO,
     LINHAS_PESAGEM,
@@ -24,10 +27,10 @@ from gestao_rnc.regras.devolucao import (
     Pesagem,
     avisos,
     conferir,
-    numero_por_extenso,
     soma_liquido,
 )
-from gestao_rnc.regras.rnc import Rnc, kg_do_texto, kg_para_tela
+from gestao_rnc.regras.numeracao import formatar, separar
+from gestao_rnc.regras.rnc import kg_do_texto, kg_para_tela
 
 
 def _data_para_tela(dia: datetime.date | None) -> str:
@@ -49,25 +52,35 @@ class FichaDevolucao(QObject):
         super().__init__()
         self.repo = repo
         self.janela = janela
-        self.rnc: Rnc | None = None
         self.devolucao: Devolucao | None = None
+        self.sugerido = ""
+        self.nomes: list[str] = []
+        self.pdf_escolhido: Path | None = None
+        self.confirmou_nome_novo = False
+        self.gravou = False
         self.valores: dict = {}
         self.pode_editar = True
         self.alterado = False
         self._erros: list[str] = []
 
-    def abrir(self, rnc: Rnc, pode_editar: bool = True,
+    def abrir(self, devolucao: Devolucao | None, pode_editar: bool = True,
               agora: datetime.datetime | None = None) -> None:
         agora = agora or datetime.datetime.now()
-        self.rnc = rnc
         self.pode_editar = pode_editar and not self.repo.modo_consulta
-        d = self.repo.obter_devolucao(rnc.id) or Devolucao(
-            rnc_id=rnc.id, numero=self.repo.proximo_rrdm(agora.year),
-            lancado_por=getpass.getuser(), quantidade_kg=rnc.quantidade_kg, nf_cliente=rnc.nf)
+        d = devolucao or Devolucao(
+            numero=self.repo.proximo_rrdm(agora.year), recebida_em=agora.date(),
+            lancado_por=getpass.getuser())
         self.devolucao = d
-        self.alterado = False
+        self.sugerido = d.numero
+        self.nomes = self.repo.nomes_usados()
+        self.pdf_escolhido = None
+        self.confirmou_nome_novo = False
+        self.gravou = self.alterado = False
         self._erros = []
         self.valores = {
+            "numero": d.numero, "cliente": d.cliente, "operacao": d.operacao,
+            "produto": d.produto, "lote": d.lote, "motivo": d.motivo, "origem": d.origem,
+            "descricao": d.descricao,
             "nf": d.nf_cliente, "quantidade": kg_para_tela(d.quantidade_kg),
             "recebida": _data_para_tela(d.recebida_em), "autorizado": d.autorizado_por,
             "motorista": d.motorista, "analise": d.analise,
@@ -103,32 +116,40 @@ class FichaDevolucao(QObject):
 
     @Property("QVariantMap", constant=True)
     def opcoes(self) -> dict:
-        return {}
+        def lista(valores):
+            return [{"valor": v, "texto": v} for v in valores]
+        return {"operacao": lista(OPERACOES), "origem": lista(ORIGENS),
+                "motivo": [{"valor": c, "texto": defeito_por_extenso(c)} for c, _n in DEFEITOS]}
 
     @Property("QVariantMap", constant=True)
     def dicas(self) -> dict:
-        return {"numero": "Número dado pelo programa (Registro de Recebimento de Devolução de "
-                          "Materiais)."}
+        return {"numero": "Número da RRDM (NNN/AA): o programa sugere o próximo, mas dá para "
+                          "digitar o da folha.",
+                "lote": "Lote MG (MG-20xxx): é ele que rastreia o material."}
 
     @Property("QVariantList", constant=True)
     def faturamento(self) -> list[dict]:
         return [{"chave": chave, "texto": texto} for chave, texto in FATURAMENTO]
 
     @Property(str, notify=mudou)
-    def numero(self) -> str:
-        return numero_por_extenso(self.devolucao.numero) if self.devolucao else ""
+    def titulo(self) -> str:
+        return "RRDM " + (self.valores.get("numero") or "")
 
     @Property(str, notify=mudou)
-    def rncNumero(self) -> str:  # noqa: N802
-        return self.rnc.numero if self.rnc else ""
+    def avisoCliente(self) -> str:  # noqa: N802
+        return padronizacao.aviso_nome_novo(self.valores.get("cliente", ""), self.nomes)
 
     @Property(str, notify=mudou)
-    def cliente(self) -> str:
-        return (self.rnc.cliente if self.rnc else "") or "—"
+    def pdf(self) -> str:
+        if self.pdf_escolhido is not None:
+            return f"{self.pdf_escolhido.name} (vai para a rede ao salvar)"
+        if self.devolucao and self.devolucao.pdf:
+            return self.devolucao.pdf
+        return "Nenhum PDF anexado"
 
-    @Property(str, notify=mudou)
-    def motivo(self) -> str:
-        return (defeito_por_extenso(self.rnc.defeito) if self.rnc else "") or "—"
+    @Property(bool, notify=mudou)
+    def temPdf(self) -> bool:  # noqa: N802
+        return bool(self.pdf_escolhido or (self.devolucao and self.devolucao.pdf))
 
     @Property(str, notify=mudou)
     def lancado(self) -> str:
@@ -160,9 +181,19 @@ class FichaDevolucao(QObject):
     def definir(self, campo: str, valor) -> None:
         if not self.pode_editar or self.valores.get(campo) == valor:
             return
+        if campo in ("operacao", "motivo", "origem") and valor == "":
+            valor = None
         self.valores[campo] = valor
         self.alterado = True
+        if campo == "cliente":
+            self.confirmou_nome_novo = False
         self.mudou.emit()
+
+    @Slot(str, result="QVariantList")
+    def sugestoes(self, texto: str) -> list[str]:
+        if not texto.strip():
+            return []
+        return padronizacao.filtrar(texto, self.nomes)[:12]
 
     @Slot(result=bool)
     def salvar(self) -> bool:
@@ -171,29 +202,40 @@ class FichaDevolucao(QObject):
         devolucao, erros = self.ler()
         erros += [e for e in conferir(devolucao) if e not in erros]
         if erros:
-            self._erros = erros
-            self.mudou.emit()
+            self._mostrar_erros(erros)
             return False
+        if padronizacao.nome_novo(devolucao.cliente, self.nomes) and not self.confirmou_nome_novo:
+            if not self.pergunta_nome_novo(devolucao.cliente.strip()):
+                return False
+            self.confirmou_nome_novo = True
         try:
             resultado = conflito.gravar(
-                self.janela, f"devolução {devolucao.numero}",
-                lambda forcar: self.repo.salvar_devolucao(devolucao, forcar=forcar))
+                self.janela, f"RRDM {devolucao.numero}",
+                lambda forcar: self.repo.salvar_devolucao(
+                    devolucao, forcar=forcar,
+                    numero_digitado=devolucao.numero != self.sugerido))
             if resultado == conflito.VER:
-                self.abrir(self.rnc, self.pode_editar)
+                self.abrir(self.repo.obter_devolucao(devolucao.id), self.pode_editar)
                 return False
             if resultado == conflito.VOLTAR:
                 return False
-            self.devolucao = resultado
+            devolucao = resultado
+            if self.pdf_escolhido is not None:
+                devolucao.pdf = self.repo.copiar_pdf(self.pdf_escolhido, devolucao.numero, "RRDM")
+                devolucao = self.repo.salvar_devolucao(devolucao)
         except ErroDeValidacao as erro:
-            self._erros = erro.mensagens
-            self.mudou.emit()
+            self._mostrar_erros(erro.mensagens)
             return False
+        self.devolucao = devolucao
+        self.pdf_escolhido = None
         self.alterado = False
+        self.gravou = True
         self.terminou.emit(True)
         return True
 
     @Slot()
     def voltar(self) -> None:
+        """Voltar à lista (pergunta se há algo digitado sem salvar)."""
         if self.alterado and self.pode_editar:
             resposta = QMessageBox.question(
                 self.janela, "Sair sem salvar",
@@ -201,7 +243,70 @@ class FichaDevolucao(QObject):
             if resposta != QMessageBox.Yes:
                 return
         self.alterado = False
-        self.terminou.emit(False)
+        self.terminou.emit(self.gravou)
+
+    @Slot()
+    def excluir(self) -> None:
+        d = self.devolucao
+        if d is None or d.id is None or not self.pode_editar:
+            return
+        resposta = QMessageBox.question(
+            self.janela, "Mandar para a Lixeira",
+            f"Mandar a RRDM {d.numero} para a Lixeira?\n\nDá para restaurar depois.")
+        if resposta != QMessageBox.Yes:
+            return
+        try:
+            self.repo.excluir_devolucao(d.id, getpass.getuser())
+        except ErroDeValidacao as erro:
+            self._mostrar_erros(erro.mensagens)
+            return
+        self.alterado = False
+        self.terminou.emit(True)
+
+    @Slot()
+    def escolherPdf(self) -> None:  # noqa: N802
+        if not self.repo.pasta_pdfs():
+            pasta = QFileDialog.getExistingDirectory(
+                self.janela, "Pasta da rede onde ficam os PDFs (escolha só uma vez)")
+            if not pasta:
+                return
+            try:
+                self.repo.definir_pasta_pdfs(pasta)
+            except ErroDeValidacao as erro:
+                self._mostrar_erros(erro.mensagens)
+                return
+        arquivo, _ = QFileDialog.getOpenFileName(self.janela, "PDF digitalizado da RRDM", "",
+                                                 "PDF (*.pdf)")
+        if arquivo:
+            self.pdf_escolhido = Path(arquivo)
+            self.alterado = True
+            self.mudou.emit()
+
+    @Slot()
+    def abrirPdf(self) -> None:  # noqa: N802
+        d = self.devolucao
+        caminho = self.pdf_escolhido or (Path(d.pdf) if d and d.pdf else None)
+        if caminho is None or not caminho.is_file():
+            self._mostrar_erros([f"PDF não encontrado: {caminho}"])
+            return
+        os.startfile(str(caminho))  # noqa: S606 — abre no leitor de PDF do Windows
+
+    def _mostrar_erros(self, erros: list[str]) -> None:
+        self._erros = erros
+        self.mudou.emit()
+
+    def pergunta_nome_novo(self, nome: str) -> bool:
+        """Nome que ninguém usa: "Criar novo" ou "Voltar e escolher da lista"."""
+        lista = padronizacao.parecidos(nome, self.nomes)
+        texto = f"\"{nome}\" ainda não foi usado."
+        if lista:
+            texto += f"\n\nParecidos: {', '.join(lista)}"
+        caixa = QMessageBox(QMessageBox.Question, "Cliente / fornecedor novo", texto,
+                            parent=self.janela)
+        criar = caixa.addButton("Criar novo", QMessageBox.AcceptRole)
+        caixa.addButton("Voltar e escolher da lista", QMessageBox.RejectRole)
+        caixa.exec()
+        return caixa.clickedButton() is criar
 
     # --- Ler ---------------------------------------------------------------------------------
 
@@ -239,8 +344,15 @@ class FichaDevolucao(QObject):
         pesagens, erros_pesagem = self.pesagens()
         erros += erros_pesagem
         base = self.devolucao
+        partes = separar(v["numero"])
+        numero = formatar(*partes) if partes else v["numero"].strip()
+        if partes and self.repo.rrdm_em_uso(numero, base.id):
+            erros.append(f"O número RRDM {numero} já é de outra devolução (veja também a "
+                         "Lixeira).")
         devolucao = Devolucao(
-            rnc_id=self.rnc.id, numero=base.numero, nf_cliente=v["nf"],
+            numero=numero, cliente=v["cliente"], operacao=v["operacao"], produto=v["produto"],
+            lote=v["lote"], motivo=v["motivo"], origem=v["origem"], descricao=v["descricao"],
+            pdf=base.pdf, rnc_id=base.rnc_id, nf_cliente=v["nf"],
             quantidade_kg=kg("quantidade", "Quantidade"),
             recebida_em=dia("recebida", "Recebida em"),
             autorizado_por=v["autorizado"], motorista=v["motorista"],

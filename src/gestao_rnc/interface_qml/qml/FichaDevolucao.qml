@@ -1,5 +1,6 @@
-// Ficha da devolução (RQ66), página dentro da janela. Seis cartões em três faixas:
-// Recebimento | Notas e pesagem, Análise | Disposição da diretoria, Faturamento | Financeiro.
+// Ficha da devolução (RRDM, ex-RQ66), página própria. Sete cartões em quatro faixas:
+// Identificação | Material, Recebimento | Notas e pesagem, Análise | Disposição da diretoria,
+// Faturamento | Financeiro.
 // Aqui o nome `ficha` é a devolução (as peças de formulário são as mesmas da ficha da RNC).
 import QtQuick
 import QtQuick.Controls
@@ -34,29 +35,94 @@ Flickable {
             Layout.fillWidth: true
             Layout.topMargin: 14
             spacing: 14
-            Botao { texto: "‹  Voltar à RNC " + ficha.rncNumero; onClicado: ficha.voltar() }
+            Botao { texto: "‹  Voltar à lista"; onClicado: ficha.voltar() }
             Text {
-                text: "Devolução " + ficha.numero
+                text: "RRDM"
                 color: cor.numero
                 font.pixelSize: 28
                 font.bold: true
                 Layout.leftMargin: 8
-                HoverHandler { id: mouseNumero }
-                ToolTip.visible: mouseNumero.hovered
-                ToolTip.text: ficha.dicas.numero
-                ToolTip.delay: 400
+            }
+            // Número editável: o programa sugere, a pessoa pode mudar.
+            Campo {
+                chave: "numero"
+                ajuda: ficha.dicas.numero
+                implicitWidth: 130
+                implicitHeight: 46
+                entrada.font.pixelSize: 24
+                entrada.font.bold: true
+                entrada.color: cor.numero
             }
             Etiqueta { visible: ficha.nova; texto: "NOVA"; corFundo: cor.info }
             Etiqueta { visible: !ficha.podeEditar; texto: "SOMENTE CONSULTA"; corFundo: cor.aviso }
             Item { Layout.fillWidth: true }
             Text { text: "Lançado por " + ficha.lancado; color: cor.dica; font.italic: true
                    font.pixelSize: 15 }
+            Botao {
+                visible: ficha.podeEditar && !ficha.nova
+                texto: "Mandar para a Lixeira"
+                icone: "delete"
+                onClicado: ficha.excluir()
+            }
             BotaoPrincipal {
                 visible: ficha.podeEditar
                 texto: "SALVAR"
                 cor: pagina.cor
                 implicitWidth: 220
                 onClicado: ficha.salvar()
+            }
+        }
+
+        // Faixa 0: Identificação | Material (sem RNC: a devolução tem os seus próprios dados).
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 16
+            Cartao {
+                titulo: "Identificação"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+
+                Rotulo { text: "Cliente / fornecedor"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                         Layout.topMargin: 11 }
+                CampoSugestoes {
+                    chave: "cliente"
+                    dica: "Comece a digitar: aparecem os nomes já usados"
+                    aviso: ficha.avisoCliente
+                    Layout.fillWidth: true
+                }
+                Rotulo { text: "Tipo de operação" }
+                Lista { chave: "operacao"; Layout.fillWidth: true }
+                Rotulo { text: "Origem" }
+                Lista { chave: "origem"; Layout.fillWidth: true }
+                Rotulo { text: "Motivo" }
+                Lista { chave: "motivo"; Layout.fillWidth: true }
+            }
+            Cartao {
+                titulo: "Material"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+
+                Rotulo { text: "Produto / código" }
+                Campo { chave: "produto"; dica: "Ex.: SB-001, CH-001"; Layout.fillWidth: true }
+                Rotulo { text: "Lote MG" }
+                Campo { chave: "lote"; dica: "Ex.: MG-20123"; ajuda: ficha.dicas.lote
+                        Layout.fillWidth: true }
+                Rotulo { text: "Descrição"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                         Layout.topMargin: 11 }
+                Campo { chave: "descricao"; multilinha: true
+                        dica: "O que foi visto, em poucas palavras"; Layout.fillWidth: true }
+                Rotulo { text: "PDF digitalizado" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Text { text: ficha.pdf; color: cor.dica; font.pixelSize: 15
+                           font.italic: true; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                    Botao { visible: ficha.podeEditar; texto: "Anexar PDF"; icone: "add"
+                            onClicado: ficha.escolherPdf() }
+                    Botao { visible: ficha.temPdf; texto: "Abrir PDF"; onClicado: ficha.abrirPdf() }
+                }
             }
         }
 
@@ -70,12 +136,6 @@ Flickable {
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
 
-                Rotulo { text: "RNC" }
-                Text { text: ficha.rncNumero; color: cor.texto; font.pixelSize: 16; font.bold: true }
-                Rotulo { text: "Cliente" }
-                Text { text: ficha.cliente; color: cor.texto; font.pixelSize: 16 }
-                Rotulo { text: "Motivo (defeito da RNC)" }
-                Text { text: ficha.motivo; color: cor.texto; font.pixelSize: 16 }
                 Rotulo { text: "Nº da NF do cliente" }
                 Campo { chave: "nf"; dica: "NF de devolução do cliente"; Layout.fillWidth: true }
                 Rotulo { text: "Quantidade (kg)" }

@@ -79,11 +79,6 @@ ColumnLayout {
                                    Layout.preferredWidth: 260; Layout.fillWidth: true }
                             Text { text: modelData.defeito; color: cor.texto; font.pixelSize: 16; elide: Text.ElideRight
                                    Layout.preferredWidth: 220; Layout.fillWidth: true }
-                            Item {   // largura fixa: as colunas não "pulam"
-                                Layout.preferredWidth: 100; implicitHeight: 24
-                                Etiqueta { anchors.right: parent.right; texto: "Devolução"
-                                           corFundo: cor.dica; visible: modelData.devolucao }
-                            }
                             Item {
                                 Layout.preferredWidth: 150; implicitHeight: 24
                                 Etiqueta { anchors.right: parent.right; texto: modelData.etiqueta

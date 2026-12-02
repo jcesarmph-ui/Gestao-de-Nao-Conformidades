@@ -1,7 +1,6 @@
-"""Fase 0.3: ficha da devolução (RQ66) — regras e banco (dados fictícios)."""
+"""Devolução (RRDM), registro próprio desde a 1.2.0: regras e banco (dados fictícios)."""
 
 import datetime
-import sqlite3
 
 import pytest
 
@@ -23,13 +22,13 @@ AGORA = datetime.datetime(2026, 11, 25, 9, 30)
 @pytest.fixture
 def repo(tmp_path):
     with Repositorio.abrir(tmp_path / "gestao_rnc.db") as repositorio:
-        yield repositorio  # sem configurar: começa no padrão 003/26
+        yield repositorio  # sem configurar: a RRDM começa em 001
 
 
-def _rnc(repo, **mudar):
-    dados = dict(numero="", chegada=AGORA, cliente="Cliente Alfa", teve_devolucao=True)
+def _dev(**mudar) -> Devolucao:
+    dados = dict(cliente="Cliente Alfa", recebida_em=datetime.date(2026, 11, 25))
     dados.update(mudar)
-    return repo.incluir_rnc(Rnc(**dados))
+    return Devolucao(**dados)
 
 
 def test_liquido_e_soma():
@@ -41,8 +40,7 @@ def test_liquido_e_soma():
 
 
 def test_soma_diferente_e_so_aviso():
-    devolucao = Devolucao(rnc_id=1, quantidade_kg=1500,
-                          pesagens=[Pesagem(bruto_kg=1000, tara_kg=40)])
+    devolucao = _dev(quantidade_kg=1500, pesagens=[Pesagem(bruto_kg=1000, tara_kg=40)])
     assert conferir(devolucao) == []
     assert "960" in avisos(devolucao)[0] and "1.500" in avisos(devolucao)[0]
     devolucao.quantidade_kg = 960
@@ -50,34 +48,38 @@ def test_soma_diferente_e_so_aviso():
 
 
 def test_pesos_impossiveis_sao_erro():
-    erros = conferir(Devolucao(rnc_id=1, quantidade_kg=-1, pesagens=[
+    erros = conferir(_dev(quantidade_kg=-1, pesagens=[
         Pesagem(bruto_kg=10, tara_kg=20), Pesagem(tara_kg=5), Pesagem(bruto_kg=-3)]))
     assert erros == ["Quantidade não pode ser negativa.",
                      "Linha 1 da pesagem: a tara passa do peso bruto.",
                      "Linha 2 da pesagem: falta o peso bruto.",
                      "Linha 3 da pesagem: peso negativo."]
-    cheia = Devolucao(rnc_id=1, pesagens=[Pesagem(bruto_kg=1)] * 5)
+    cheia = _dev(pesagens=[Pesagem(bruto_kg=1)] * 5)
     assert "No máximo 4 linhas de notas e pesagem." in conferir(cheia)
 
 
+def test_precisa_de_data_e_cliente():
+    assert conferir(Devolucao()) == ["Falta a data do recebimento (dd/mm/aaaa).",
+                                     "Falta o cliente."]
+    assert conferir(_dev(numero="15/26")) == []
+    assert conferir(_dev(numero="abc")) == ["Número da RRDM: use NNN/AA (ex.: 015/26)."]
+
+
 def test_gravar_numerar_e_alterar(repo):
-    rnc = _rnc(repo, nf="12345", of="OF-900")
-    assert repo.obter_rnc(rnc.id).nf == "12345" and repo.obter_rnc(rnc.id).of == "OF-900"
-    assert repo.proximo_rrdm(2026) == "003/26"
-    devolucao = repo.salvar_devolucao(Devolucao(
-        rnc_id=rnc.id, quantidade_kg=1460, recebida_em=datetime.date(2026, 11, 25),
+    assert repo.proximo_rrdm(2026) == "001/26"
+    devolucao = repo.salvar_devolucao(_dev(
+        quantidade_kg=1460, lote="MG-20123",
         pesagens=[Pesagem("NF 1", "OF 1", 1000, 40), Pesagem(), Pesagem("NF 2", "", 500)],
-        fat_estorno=True, lancado_por="ana"))
-    assert devolucao.numero == "003/26"
-    lida = repo.obter_devolucao(rnc.id)
+        fat_estorno=True, lancado_por="ana"), AGORA)
+    assert devolucao.numero == "001/26" and devolucao.id
+    lida = repo.obter_devolucao(devolucao.id)
     assert [p.nf_mg for p in lida.pesagens] == ["NF 1", "NF 2"]  # linha vazia não grava
-    assert lida.fat_estorno and lida.recebida_em == datetime.date(2026, 11, 25)
+    assert lida.fat_estorno and lida.cliente == "Cliente Alfa" and lida.lote == "MG-20123"
     lida.analise = "Oxidação confirmada"
     repo.salvar_devolucao(lida)
-    assert repo.obter_devolucao(rnc.id).analise == "Oxidação confirmada"
-    assert repo.numeros_rrdm() == {rnc.id: "003/26"}
-    segunda = repo.salvar_devolucao(Devolucao(rnc_id=_rnc(repo).id))
-    assert segunda.numero == "004/26"
+    assert repo.obter_devolucao(devolucao.id).analise == "Oxidação confirmada"
+    assert repo.salvar_devolucao(_dev(), AGORA).numero == "002/26"
+    assert {d.numero for d in repo.listar_devolucoes()} == {"001/26", "002/26"}
 
 
 def test_numero_inicial_pode_ser_trocado(repo):
@@ -86,25 +88,75 @@ def test_numero_inicial_pode_ser_trocado(repo):
     assert repo.proximo_rrdm(2027) == "001/27"
 
 
-def test_uma_devolucao_por_rnc_e_precisa_de_rnc(repo):
-    rnc = _rnc(repo)
-    repo.salvar_devolucao(Devolucao(rnc_id=rnc.id))
-    with pytest.raises(sqlite3.IntegrityError):
-        repo.salvar_devolucao(Devolucao(rnc_id=rnc.id))
+def test_numero_digitado_e_numero_repetido(repo):
+    repo.salvar_devolucao(_dev(numero="015/26"), AGORA, numero_digitado=True)
+    assert repo.proximo_rrdm(2026) == "016/26"
+    with pytest.raises(ErroDeValidacao):   # digitado e repetido: recusa
+        repo.salvar_devolucao(_dev(numero="015/26"), AGORA, numero_digitado=True)
+    outra = repo.salvar_devolucao(_dev(numero="015/26"), AGORA)   # sugerido e repetido: próximo
+    assert outra.numero == "016/26"
+    outra.numero = "015/26"   # mudar uma existente para um número já usado
     with pytest.raises(ErroDeValidacao):
-        repo.salvar_devolucao(Devolucao(rnc_id=999))
+        repo.salvar_devolucao(outra)
 
 
-def test_lixeira_leva_e_traz_a_devolucao(repo):
-    rnc = _rnc(repo)
-    repo.salvar_devolucao(Devolucao(rnc_id=rnc.id, pesagens=[Pesagem(bruto_kg=10)]))
-    repo.excluir_rnc(rnc.id, "ana")
-    repo.restaurar_rnc(rnc.id)
-    assert repo.obter_devolucao(rnc.id) is not None
-    repo.excluir_rnc(rnc.id, "ana")
-    repo.excluir_rnc_permanente(rnc.id)
-    assert repo.obter_devolucao(rnc.id) is None
-    assert repo.numeros_rrdm() == {}
+def test_lixeira_da_devolucao(repo):
+    d = repo.salvar_devolucao(_dev(pesagens=[Pesagem(bruto_kg=10)]), AGORA)
+    repo.excluir_devolucao(d.id, "ana", AGORA)
+    assert repo.listar_devolucoes() == []
+    assert [x.excluida_por for x in repo.listar_devolucoes(lixeira=True)] == ["ana"]
+    assert repo.proximo_rrdm(2026) == "002/26"   # o número da Lixeira não volta
+    repo.restaurar_devolucao(d.id)
+    assert repo.obter_devolucao(d.id).excluida_em is None
+    repo.excluir_devolucao_permanente(d.id)   # fora da Lixeira: não apaga
+    assert repo.obter_devolucao(d.id) is not None
+    repo.excluir_devolucao(d.id, "ana", AGORA)
+    repo.excluir_devolucao_permanente(d.id)
+    assert repo.obter_devolucao(d.id) is None
+
+
+def test_clientes_da_devolucao_entram_nas_sugestoes(repo):
+    repo.salvar_devolucao(_dev(cliente="Cliente Zeta"), AGORA)
+    assert "Cliente Zeta" in repo.nomes_usados()
+
+
+def test_banco_da_versao_6_converte_a_devolucao(tmp_path):
+    caminho = tmp_path / "v6.db"
+    with Repositorio.abrir(caminho) as repo:
+        rnc = repo.incluir_rnc(Rnc(numero="", chegada=AGORA, cliente="Cliente Beta",
+                                   lote="MG-20001"))
+    # volta o banco para o desenho da versão 6 (devolução ligada à RNC)
+    conexao = conectar(caminho)
+    conexao.executescript("""
+        DROP TABLE devolucao_pesagem; DROP TABLE devolucao;
+        CREATE TABLE devolucao (id INTEGER PRIMARY KEY,
+            rnc_id INTEGER NOT NULL UNIQUE REFERENCES rnc(id), numero TEXT NOT NULL UNIQUE,
+            nf_cliente TEXT, quantidade_kg REAL, recebida_em TEXT, autorizado_por TEXT,
+            motorista TEXT, analise TEXT, analise_responsavel TEXT, analise_data TEXT,
+            disposicao_diretoria TEXT, disposicao_responsavel TEXT, disposicao_data TEXT,
+            fat_entrada_nf INTEGER NOT NULL DEFAULT 0, fat_novos_lotes INTEGER NOT NULL DEFAULT 0,
+            fat_estorno INTEGER NOT NULL DEFAULT 0, fat_sefaz INTEGER NOT NULL DEFAULT 0,
+            faturamento_responsavel TEXT, faturamento_data TEXT, comentarios_financeiro TEXT,
+            lancado_por TEXT, criado_em TEXT NOT NULL, versao INTEGER NOT NULL DEFAULT 0,
+            alterado_por TEXT DEFAULT '', alterado_em TEXT DEFAULT '');
+        CREATE TABLE devolucao_pesagem (
+            devolucao_id INTEGER NOT NULL REFERENCES devolucao(id) ON DELETE CASCADE,
+            ordem INTEGER NOT NULL, nf_mg TEXT, vol_of TEXT, bruto_kg REAL, tara_kg REAL,
+            PRIMARY KEY (devolucao_id, ordem));
+        UPDATE metadados SET valor = '6' WHERE chave = 'versao_esquema';
+    """)
+    conexao.execute(
+        "INSERT INTO devolucao (id, rnc_id, numero, quantidade_kg, criado_em) "
+        "VALUES (7, ?, '003/26', 960, '2026-11-25T09:40:00')", (rnc.id,))
+    conexao.execute("INSERT INTO devolucao_pesagem VALUES (7, 0, 'NF 1', '', 1000, 40)")
+    conexao.commit()
+    conexao.close()
+    with Repositorio.abrir(caminho) as repo:
+        d = repo.obter_devolucao(7)
+        assert d.numero == "003/26" and d.cliente == "Cliente Beta" and d.lote == "MG-20001"
+        assert d.recebida_em == AGORA.date() and d.rnc_id == rnc.id
+        assert [p.nf_mg for p in d.pesagens] == ["NF 1"]
+        assert repo.proximo_rrdm(2026) == "004/26"
 
 
 def test_banco_da_versao_2_ganha_nf_e_of(tmp_path):

@@ -2,7 +2,8 @@
 
 Toda gravação passa por `_escrita`: é recusada no modo consulta e "banco ocupado" vira aviso.
 Fase 0.1: lugar oficial do banco, data de implantação e trava de edição. Fase 0.2: as RNCs.
-Fase 0.3: devolução (RQ66). Fase 0.4: ação corretiva (8D). Fase 0.5: lições aprendidas.
+Fase 0.3: devolução (RQ66; registro próprio desde a 1.2.0). Fase 0.4: ação corretiva (8D).
+Fase 0.5: lições aprendidas.
 """
 
 import datetime
@@ -347,15 +348,24 @@ class Repositorio:
         numeros = [n for (n,) in self._conexao.execute("SELECT numero FROM rnc")]
         return proximo_numero(numeros, ano, self.numero_inicial())
 
+    def numero_em_uso(self, numero: str, menos_id: int | None = None) -> bool:
+        """Outra RNC (inclusive na Lixeira) já tem este número?"""
+        linha = self._conexao.execute(
+            "SELECT 1 FROM rnc WHERE numero = ? AND id IS NOT ?", (numero.strip(), menos_id))
+        return linha.fetchone() is not None
+
     @_escrita
-    def incluir_rnc(self, rnc: Rnc, agora: datetime.datetime | None = None) -> Rnc:
-        """Grava uma RNC nova. Se o número já foi usado (outro computador gravou antes), pega o
-        próximo livre."""
+    def incluir_rnc(self, rnc: Rnc, agora: datetime.datetime | None = None,
+                    numero_digitado: bool = False) -> Rnc:
+        """Grava uma RNC nova. Número sugerido pelo programa e já usado (outro computador gravou
+        antes): pega o próximo livre. Número digitado pela pessoa e já usado: recusa."""
         self._conferir(rnc)
         agora = agora or datetime.datetime.now()
         with self._conexao:
             self._conexao.execute("BEGIN IMMEDIATE")
             usados = [n for (n,) in self._conexao.execute("SELECT numero FROM rnc")]
+            if rnc.numero in usados and numero_digitado:
+                raise ErroDeValidacao([f"O número {rnc.numero} já é de outra RNC."])
             if not rnc.numero or rnc.numero in usados:
                 rnc.numero = proximo_numero(usados, rnc.chegada.year, self.numero_inicial())
             colunas = ", ".join(self._CAMPOS + ("criado_em",))
@@ -376,6 +386,8 @@ class Repositorio:
         campos = ", ".join(f"{c} = ?" for c in self._CAMPOS)
         with self._conexao:
             self._conexao.execute("BEGIN IMMEDIATE")
+            if self.numero_em_uso(rnc.numero, rnc.id):
+                raise ErroDeValidacao([f"O número {rnc.numero} já é de outra RNC."])
             self._marcar_versao("rnc", rnc, forcar, agora or datetime.datetime.now())
             self._conexao.execute(f"UPDATE rnc SET {campos} WHERE id = ?",
                                   self._valores(rnc) + (rnc.id,))
@@ -393,7 +405,8 @@ class Repositorio:
 
     def nomes_usados(self) -> list[str]:
         """Clientes/fornecedores já usados, cada um com a grafia da maioria, em ordem."""
-        nomes = [n for (n,) in self._conexao.execute("SELECT cliente FROM rnc")]
+        nomes = [n for (n,) in self._conexao.execute(
+            "SELECT cliente FROM rnc UNION ALL SELECT cliente FROM devolucao WHERE cliente != ''")]
         return sorted(grafias_preferidas(nomes).values(), key=chave)
 
     @_escrita
@@ -419,19 +432,24 @@ class Repositorio:
             self._conexao.execute(
                 "DELETE FROM rnc WHERE id = ? AND excluida_em IS NOT NULL", (id_rnc,))
 
-    # ---------------------------------------------------------------- devolução (fase 0.3)
+    # ---------------------------------------------------------------- devolução (RRDM)
+    # Desde a 1.2.0 é um registro próprio (sem precisar de RNC), com Lixeira e número editável.
 
-    _CAMPOS_DEV = ("nf_cliente", "quantidade_kg", "recebida_em", "autorizado_por", "motorista",
-                   "analise", "analise_responsavel", "analise_data", "disposicao_diretoria",
-                   "disposicao_responsavel", "disposicao_data", "fat_entrada_nf",
-                   "fat_novos_lotes", "fat_estorno", "fat_sefaz", "faturamento_responsavel",
-                   "faturamento_data", "comentarios_financeiro")
+    _CAMPOS_DEV = ("numero", "cliente", "operacao", "produto", "lote", "motivo", "origem",
+                   "descricao", "pdf", "nf_cliente", "quantidade_kg", "recebida_em",
+                   "autorizado_por", "motorista", "analise", "analise_responsavel",
+                   "analise_data", "disposicao_diretoria", "disposicao_responsavel",
+                   "disposicao_data", "fat_entrada_nf", "fat_novos_lotes", "fat_estorno",
+                   "fat_sefaz", "faturamento_responsavel", "faturamento_data",
+                   "comentarios_financeiro")
 
     @staticmethod
     def _valores_dev(d: Devolucao) -> tuple:
         def dia(valor):
             return valor.isoformat() if valor else None
-        return (d.nf_cliente.strip(), d.quantidade_kg, dia(d.recebida_em),
+        return (d.numero.strip(), limpo(d.cliente), d.operacao, d.produto.strip(),
+                d.lote.strip(), d.motivo, d.origem, d.descricao.strip(), d.pdf,
+                d.nf_cliente.strip(), d.quantidade_kg, dia(d.recebida_em),
                 d.autorizado_por.strip(), d.motorista.strip(), d.analise.strip(),
                 d.analise_responsavel.strip(), dia(d.analise_data),
                 d.disposicao_diretoria.strip(), d.disposicao_responsavel.strip(),
@@ -439,25 +457,22 @@ class Repositorio:
                 int(d.fat_estorno), int(d.fat_sefaz), d.faturamento_responsavel.strip(),
                 dia(d.faturamento_data), d.comentarios_financeiro.strip())
 
-    def proximo_rrdm(self, ano: int) -> str:
-        numeros = [n for (n,) in self._conexao.execute("SELECT numero FROM devolucao")]
-        return proximo_numero(numeros, ano, (self._metadado("numero_inicial_rrdm") or RRDM_INICIAL))
-
-    def obter_devolucao(self, rnc_id: int) -> Devolucao | None:
-        linha = self._conexao.execute(
-            "SELECT * FROM devolucao WHERE rnc_id = ?", (rnc_id,)).fetchone()
-        if linha is None:
-            return None
-
+    def _devolucao(self, linha: sqlite3.Row) -> Devolucao:
         def dia(valor):
-            return datetime.date.fromisoformat(valor) if valor else None
+            return datetime.date.fromisoformat(valor[:10]) if valor else None
+
+        def hora(valor):
+            return datetime.datetime.fromisoformat(valor) if valor else None
         pesagens = [Pesagem(p["nf_mg"] or "", p["vol_of"] or "", p["bruto_kg"], p["tara_kg"])
                     for p in self._conexao.execute(
                         "SELECT * FROM devolucao_pesagem WHERE devolucao_id = ? ORDER BY ordem",
                         (linha["id"],))]
         return _versao_da_linha(Devolucao(
-            rnc_id=rnc_id, numero=linha["numero"], nf_cliente=linha["nf_cliente"] or "",
-            quantidade_kg=linha["quantidade_kg"], recebida_em=dia(linha["recebida_em"]),
+            numero=linha["numero"], cliente=linha["cliente"] or "", operacao=linha["operacao"],
+            produto=linha["produto"] or "", lote=linha["lote"] or "", motivo=linha["motivo"],
+            origem=linha["origem"], descricao=linha["descricao"] or "", pdf=linha["pdf"],
+            nf_cliente=linha["nf_cliente"] or "", quantidade_kg=linha["quantidade_kg"],
+            recebida_em=dia(linha["recebida_em"]),
             autorizado_por=linha["autorizado_por"] or "", motorista=linha["motorista"] or "",
             pesagens=pesagens, analise=linha["analise"] or "",
             analise_responsavel=linha["analise_responsavel"] or "",
@@ -471,40 +486,68 @@ class Repositorio:
             faturamento_responsavel=linha["faturamento_responsavel"] or "",
             faturamento_data=dia(linha["faturamento_data"]),
             comentarios_financeiro=linha["comentarios_financeiro"] or "",
-            lancado_por=linha["lancado_por"] or "",
-            criado_em=datetime.datetime.fromisoformat(linha["criado_em"]), id=linha["id"]), linha)
+            lancado_por=linha["lancado_por"] or "", criado_em=hora(linha["criado_em"]),
+            id=linha["id"], rnc_id=linha["rnc_id"], excluida_em=hora(linha["excluida_em"]),
+            excluida_por=linha["excluida_por"] or ""), linha)
 
-    def numeros_rrdm(self) -> dict[int, str]:
-        """rnc_id → número da devolução (para a lista de RNCs)."""
-        return dict(self._conexao.execute("SELECT rnc_id, numero FROM devolucao").fetchall())
+    def _inicial_rrdm(self) -> str | None:
+        return self._metadado("numero_inicial_rrdm") or RRDM_INICIAL
+
+    def proximo_rrdm(self, ano: int) -> str:
+        """Conta todas as devoluções, inclusive as da Lixeira (número nunca se repete)."""
+        numeros = [n for (n,) in self._conexao.execute("SELECT numero FROM devolucao")]
+        return proximo_numero(numeros, ano, self._inicial_rrdm())
+
+    def rrdm_em_uso(self, numero: str, menos_id: int | None = None) -> bool:
+        """Outra devolução (inclusive na Lixeira) já tem este número?"""
+        linha = self._conexao.execute(
+            "SELECT 1 FROM devolucao WHERE numero = ? AND id IS NOT ?", (numero.strip(), menos_id))
+        return linha.fetchone() is not None
+
+    def obter_devolucao(self, id_devolucao: int) -> Devolucao | None:
+        linha = self._conexao.execute(
+            "SELECT * FROM devolucao WHERE id = ?", (id_devolucao,)).fetchone()
+        return self._devolucao(linha) if linha else None
+
+    def listar_devolucoes(self, lixeira: bool = False) -> list[Devolucao]:
+        """Mais novas primeiro. `lixeira=True` lista só as excluídas."""
+        filtro = "IS NOT NULL" if lixeira else "IS NULL"
+        linhas = self._conexao.execute(
+            f"SELECT * FROM devolucao WHERE excluida_em {filtro} "
+            "ORDER BY recebida_em DESC, id DESC")
+        return [self._devolucao(linha) for linha in linhas]
 
     @_escrita
     def salvar_devolucao(self, devolucao: Devolucao, agora: datetime.datetime | None = None,
-                         forcar: bool = False) -> Devolucao:
-        """Inclui (com o próximo RRDM livre) ou altera; as linhas de pesagem são regravadas."""
+                         forcar: bool = False, numero_digitado: bool = False) -> Devolucao:
+        """Inclui ou altera; as linhas de pesagem são regravadas. Número sugerido e já usado
+        (outro computador gravou antes): pega o próximo livre. Digitado e já usado: recusa."""
         erros = conferir_devolucao(devolucao)
-        if self.obter_rnc(devolucao.rnc_id) is None:
-            erros.insert(0, "A devolução precisa estar ligada a uma RNC gravada.")
         if erros:
             raise ErroDeValidacao(erros)
         agora = agora or datetime.datetime.now()
+        repetido = [f"O número RRDM {devolucao.numero} já é de outra devolução."]
         with self._conexao:
             self._conexao.execute("BEGIN IMMEDIATE")
             if devolucao.id is None:
                 usados = [n for (n,) in self._conexao.execute("SELECT numero FROM devolucao")]
+                if devolucao.numero in usados and numero_digitado:
+                    raise ErroDeValidacao(repetido)
                 if not devolucao.numero or devolucao.numero in usados:
-                    devolucao.numero = proximo_numero(
-                        usados, agora.year, (self._metadado("numero_inicial_rrdm") or RRDM_INICIAL))
-                colunas = ", ".join(("rnc_id", "numero") + self._CAMPOS_DEV
-                                    + ("lancado_por", "criado_em"))
-                marcas = ", ".join("?" * (len(self._CAMPOS_DEV) + 4))
+                    ano = (devolucao.recebida_em or agora).year
+                    devolucao.numero = proximo_numero(usados, ano, self._inicial_rrdm())
+                colunas = ", ".join(self._CAMPOS_DEV + ("rnc_id", "lancado_por", "criado_em"))
+                marcas = ", ".join("?" * (len(self._CAMPOS_DEV) + 3))
                 cursor = self._conexao.execute(
                     f"INSERT INTO devolucao ({colunas}) VALUES ({marcas})",
-                    (devolucao.rnc_id, devolucao.numero) + self._valores_dev(devolucao)
-                    + (devolucao.lancado_por, agora.isoformat(timespec="seconds")))
+                    self._valores_dev(devolucao)
+                    + (devolucao.rnc_id, devolucao.lancado_por,
+                       agora.isoformat(timespec="seconds")))
                 devolucao.id, devolucao.criado_em = cursor.lastrowid, agora
                 self._nova_versao("devolucao", devolucao, agora)
             else:
+                if self.rrdm_em_uso(devolucao.numero, devolucao.id):
+                    raise ErroDeValidacao(repetido)
                 self._marcar_versao("devolucao", devolucao, forcar, agora)
                 campos = ", ".join(f"{c} = ?" for c in self._CAMPOS_DEV)
                 self._conexao.execute(f"UPDATE devolucao SET {campos} WHERE id = ?",
@@ -517,6 +560,30 @@ class Repositorio:
                     (devolucao.id, ordem, linha.nf_mg.strip(), linha.vol_of.strip(),
                      linha.bruto_kg, linha.tara_kg))
         return devolucao
+
+    @_escrita
+    def excluir_devolucao(self, id_devolucao: int, usuario: str,
+                          agora: datetime.datetime | None = None) -> None:
+        """Manda para a Lixeira (de onde se restaura)."""
+        agora = agora or datetime.datetime.now()
+        with self._conexao:
+            self._conexao.execute(
+                "UPDATE devolucao SET excluida_em = ?, excluida_por = ? WHERE id = ?",
+                (agora.isoformat(timespec="seconds"), usuario, id_devolucao))
+
+    @_escrita
+    def restaurar_devolucao(self, id_devolucao: int) -> None:
+        with self._conexao:
+            self._conexao.execute(
+                "UPDATE devolucao SET excluida_em = NULL, excluida_por = NULL WHERE id = ?",
+                (id_devolucao,))
+
+    @_escrita
+    def excluir_devolucao_permanente(self, id_devolucao: int) -> None:
+        """Apaga de vez (só o que já está na Lixeira; a pesagem vai junto)."""
+        with self._conexao:
+            self._conexao.execute(
+                "DELETE FROM devolucao WHERE id = ? AND excluida_em IS NOT NULL", (id_devolucao,))
 
     # ---------------------------------------------------------------- ação corretiva (fase 0.4)
 
@@ -801,9 +868,9 @@ class Repositorio:
                 "INSERT OR REPLACE INTO metadados (chave, valor) VALUES ('pasta_pdfs', ?)",
                 (pasta,))
 
-    def copiar_pdf(self, origem: Path, numero: str) -> str:
-        """Copia o PDF para `<pasta_pdfs>/<ano>/RNC_NNN-AA.pdf` e devolve o caminho novo (a RNC
-        guarda o caminho ao salvar). Sem pasta configurada ou arquivo que não existe = erro."""
+    def copiar_pdf(self, origem: Path, numero: str, prefixo: str = "RNC") -> str:
+        """Copia o PDF para `<pasta_pdfs>/<ano>/RNC_NNN-AA.pdf` (ou RRDM_…) e devolve o caminho
+        novo (a ficha guarda o caminho ao salvar). Sem pasta ou sem arquivo = erro."""
         pasta = self.pasta_pdfs()
         if not pasta:
             raise ErroDeValidacao(["Escolha primeiro a pasta da rede onde ficam os PDFs."])
@@ -812,7 +879,7 @@ class Repositorio:
             raise ErroDeValidacao([f"Arquivo não encontrado: {origem}"])
         partes = separar(numero)
         ano = f"20{partes[1]:02d}" if partes else "sem_ano"
-        destino = Path(pasta) / ano / f"RNC_{numero.replace('/', '-')}.pdf"
+        destino = Path(pasta) / ano / f"{prefixo}_{numero.replace('/', '-')}.pdf"
         destino.parent.mkdir(parents=True, exist_ok=True)
         if origem.resolve() != destino.resolve():
             shutil.copy2(origem, destino)

@@ -1,6 +1,6 @@
-"""Páginas de lista em QML (fase 0.7): RNCs, Ações corretivas e Lições aprendidas.
+"""Páginas de lista em QML (fase 0.7): RNCs, Devoluções, Ações corretivas e Lições aprendidas.
 
-As três são iguais na forma (pesquisa, contagem, botão NOVO, linhas clicáveis), então usam a
+São iguais na forma (pesquisa, contagem, botão NOVO, linhas clicáveis), então usam a
 mesma tela (`qml/PaginaLista.qml`) e a mesma base (`PaginaListaQml`); cada uma diz só quais
 colunas mostra, o que a pesquisa encontra e o que abrir. Mesmo comportamento das listas
 antigas (`interface/paginas.py`): pesquisa sem ligar para maiúsculas/acentos; a linha inteira
@@ -18,7 +18,7 @@ from gestao_rnc.interface.paginas import _texto_da_pesquisa
 from gestao_rnc.regras.acao_corretiva import AcaoCorretiva, situacao, verificar_eficacia_em
 from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
 from gestao_rnc.regras.codigos import defeito_por_extenso
-from gestao_rnc.regras.devolucao import numero_por_extenso as numero_rrdm
+from gestao_rnc.regras.devolucao import Devolucao
 from gestao_rnc.regras.licao import AJUDA as AJUDA_LICAO
 from gestao_rnc.regras.licao import Licao
 from gestao_rnc.regras.padronizacao import chave
@@ -171,10 +171,9 @@ class PaginaRncsQml(PaginaListaQml):
         _coluna("Origem", "origem", 1.2),
         _coluna("Detectado por", "detectado", 1.05),
         _coluna("Disposição", "disposicao", 1.15),
-        _coluna("Devolução", "devolucao", 0.95, etiqueta="dica"),
         _coluna("Ação corretiva", "acao", 0.95, etiqueta="info"),
     ]
-    PESQUISA = "Pesquisar nº, cliente, lote, NF, OF, defeito, RRDM, AC"
+    PESQUISA = "Pesquisar nº, cliente, lote, NF, OF, defeito, AC"
     BOTAO_NOVO = "NOVA RNC"
     VAZIO = "Nenhuma RNC ainda. Clique em NOVA RNC para lançar a primeira."
     NOMES = ("RNC", "RNCs")
@@ -185,22 +184,19 @@ class PaginaRncsQml(PaginaListaQml):
         return self.itens
 
     def carregar(self) -> list[Rnc]:
-        self.rrdm = self.repo.numeros_rrdm()
         self.acoes = {rnc_id: ", ".join(numero_ac(n) for _i, n in lista)
                       for rnc_id, lista in self.repo.acoes_da_rnc().items()}
         return self.repo.listar_rncs()
 
     def linha(self, r: Rnc) -> dict:
-        rrdm = self.rrdm.get(r.id)
         return {"numero": r.numero, "chegada": f"{r.chegada:%d/%m/%Y %H:%M}",
                 "cliente": r.cliente, "lote": r.lote, "kg": kg_para_tela(r.quantidade_kg),
                 "defeito": defeito_por_extenso(r.defeito), "origem": r.origem or "",
                 "detectado": r.detectado_por or "", "disposicao": r.disposicao or "",
-                "devolucao": numero_rrdm(rrdm) if rrdm else ("Sim" if r.teve_devolucao else ""),
                 "acao": self.acoes.get(r.id, ""), "falta": bool(pendencias(r))}
 
     def texto_da_pesquisa(self, r: Rnc, linha: dict) -> str:
-        return _texto_da_pesquisa(r, self.rrdm.get(r.id), self.acoes.get(r.id, ""))
+        return _texto_da_pesquisa(r, self.acoes.get(r.id, ""))
 
     def obter(self, id_item: int) -> Rnc | None:
         return self.repo.obter_rnc(id_item)
@@ -281,3 +277,42 @@ class PaginaLicoesQml(PaginaListaQml):
 
     def obter(self, id_item: int) -> Licao | None:
         return self.repo.obter_licao(id_item)
+
+
+class PaginaDevolucoesQml(PaginaListaQml):
+    COLUNAS = [
+        _coluna("Nº", "numero", 0.8, negrito=True),
+        _coluna("Recebida em", "recebida", 0.9),
+        _coluna("Cliente / fornecedor", "cliente", 1.8),
+        _coluna("Lote MG", "lote", 0.8),
+        _coluna("Quantidade (kg)", "kg", 1.1, direita=True),
+        _coluna("Motivo", "motivo", 2.0),
+        _coluna("Origem", "origem", 1.2),
+        _coluna("Disposição da diretoria", "diretoria", 1.6),
+    ]
+    PESQUISA = "Pesquisar nº, cliente, lote, NF, produto, motivo"
+    BOTAO_NOVO = "NOVA RRDM"
+    DICA = ("RRDM = Registro de Recebimento de Devolução de Materiais. É um registro à parte da "
+            "RNC (RNCP), com numeração própria.")
+    VAZIO = "Nenhuma devolução ainda. Clique em NOVA RRDM para lançar a primeira."
+    NOMES = ("devolução", "devoluções")
+
+    @property
+    def devolucoes(self) -> list[Devolucao]:
+        return self.itens
+
+    def carregar(self) -> list[Devolucao]:
+        return self.repo.listar_devolucoes()
+
+    def linha(self, d: Devolucao) -> dict:
+        return {"numero": d.numero,
+                "recebida": f"{d.recebida_em:%d/%m/%Y}" if d.recebida_em else "",
+                "cliente": d.cliente, "lote": d.lote, "kg": kg_para_tela(d.quantidade_kg),
+                "motivo": defeito_por_extenso(d.motivo), "origem": d.origem or "",
+                "diretoria": " ".join(d.disposicao_diretoria.split())}
+
+    def texto_da_pesquisa(self, d: Devolucao, linha: dict) -> str:
+        return " ".join([*linha.values(), d.nf_cliente, d.produto, d.descricao])
+
+    def obter(self, id_item: int) -> Devolucao | None:
+        return self.repo.obter_devolucao(id_item)

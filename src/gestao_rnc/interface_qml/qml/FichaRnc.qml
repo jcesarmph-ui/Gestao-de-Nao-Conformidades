@@ -25,15 +25,21 @@ Flickable {
             spacing: 14
             Botao { texto: "‹  Voltar à lista"; onClicado: ficha.voltar() }
             Text {
-                text: "RNC " + ficha.numeroRnc
+                text: "RNC"
                 color: cor.numero
                 font.pixelSize: 28
                 font.bold: true
                 Layout.leftMargin: 8
-                HoverHandler { id: mouseNumero }
-                ToolTip.visible: mouseNumero.hovered
-                ToolTip.text: ficha.dicas.numero
-                ToolTip.delay: 400
+            }
+            // Número editável (pedido de 2026-12-02): o programa sugere, a pessoa pode mudar.
+            Campo {
+                chave: "numero"
+                ajuda: ficha.dicas.numero
+                implicitWidth: 130
+                implicitHeight: 46
+                entrada.font.pixelSize: 24
+                entrada.font.bold: true
+                entrada.color: cor.numero
             }
             Etiqueta { visible: ficha.nova; texto: "NOVA"; corFundo: cor.info }
             Etiqueta { visible: !ficha.podeEditar; texto: "SOMENTE CONSULTA"; corFundo: cor.aviso }
@@ -154,25 +160,6 @@ Flickable {
                 Campo { chave: "aprovada"; dica: "kg"; Layout.fillWidth: true }
                 Rotulo { text: "Quantidade reprovada (kg)" }
                 Campo { chave: "reprovada"; dica: "kg"; Layout.fillWidth: true }
-                Rotulo { text: "Teve devolução?"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
-                         Layout.topMargin: 9 }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-                    RowLayout {
-                        spacing: 12
-                        Marcar { chave: "devolucao"; text: "Sim" }
-                        Botao {
-                            visible: ficha.botaoDevolucao !== ""
-                            texto: ficha.botaoDevolucao
-                            onClicado: ficha.abrirDevolucao()
-                            ToolTip.visible: false
-                        }
-                    }
-                    Text { visible: ficha.avisoDevolucao !== ""; text: ficha.avisoDevolucao
-                           color: cor.avisoTexto; font.pixelSize: 14; wrapMode: Text.Wrap
-                           Layout.fillWidth: true }
-                }
                 Rotulo { text: "Ação corretiva"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
                          Layout.topMargin: 9 }
                 ColumnLayout {

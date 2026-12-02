@@ -27,17 +27,17 @@ def test_titulo_e_versao(app, repo, tmp_path):
     janela = JanelaPrincipal(repo, tmp_path)
     assert __version__ in janela.windowTitle()
     assert TITULO == "GESTÃO DE NÃO CONFORMIDADES"
-    menu = ["Painel", "RNCs", "Ações corretivas", "Lições aprendidas", "Indicadores",
-            "Lixeira"]
+    menu = ["Painel", "RNCs", "Devoluções", "Ações corretivas", "Lições aprendidas",
+            "Indicadores", "Lixeira"]
     assert [item.text() for item in janela.itens_menu] == menu
     assert janela.itens_menu[0].isChecked()
 
 
 def test_menu_lateral_troca_de_pagina(app, repo, tmp_path):
     janela = JanelaPrincipal(repo, tmp_path)
-    janela.itens_menu[4].click()
-    assert janela.paginas.currentIndex() == 4
-    assert janela.itens_menu[4].isChecked() and not janela.itens_menu[0].isChecked()
+    janela.itens_menu[5].click()
+    assert janela.paginas.currentIndex() == 5
+    assert janela.itens_menu[5].isChecked() and not janela.itens_menu[0].isChecked()
 
 
 def test_trocar_tema_e_voltar(app, repo, tmp_path, monkeypatch):
