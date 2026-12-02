@@ -347,15 +347,24 @@ class Repositorio:
         numeros = [n for (n,) in self._conexao.execute("SELECT numero FROM rnc")]
         return proximo_numero(numeros, ano, self.numero_inicial())
 
+    def numero_em_uso(self, numero: str, menos_id: int | None = None) -> bool:
+        """Outra RNC (inclusive na Lixeira) já tem este número?"""
+        linha = self._conexao.execute(
+            "SELECT 1 FROM rnc WHERE numero = ? AND id IS NOT ?", (numero.strip(), menos_id))
+        return linha.fetchone() is not None
+
     @_escrita
-    def incluir_rnc(self, rnc: Rnc, agora: datetime.datetime | None = None) -> Rnc:
-        """Grava uma RNC nova. Se o número já foi usado (outro computador gravou antes), pega o
-        próximo livre."""
+    def incluir_rnc(self, rnc: Rnc, agora: datetime.datetime | None = None,
+                    numero_digitado: bool = False) -> Rnc:
+        """Grava uma RNC nova. Número sugerido pelo programa e já usado (outro computador gravou
+        antes): pega o próximo livre. Número digitado pela pessoa e já usado: recusa."""
         self._conferir(rnc)
         agora = agora or datetime.datetime.now()
         with self._conexao:
             self._conexao.execute("BEGIN IMMEDIATE")
             usados = [n for (n,) in self._conexao.execute("SELECT numero FROM rnc")]
+            if rnc.numero in usados and numero_digitado:
+                raise ErroDeValidacao([f"O número {rnc.numero} já é de outra RNC."])
             if not rnc.numero or rnc.numero in usados:
                 rnc.numero = proximo_numero(usados, rnc.chegada.year, self.numero_inicial())
             colunas = ", ".join(self._CAMPOS + ("criado_em",))
@@ -376,6 +385,8 @@ class Repositorio:
         campos = ", ".join(f"{c} = ?" for c in self._CAMPOS)
         with self._conexao:
             self._conexao.execute("BEGIN IMMEDIATE")
+            if self.numero_em_uso(rnc.numero, rnc.id):
+                raise ErroDeValidacao([f"O número {rnc.numero} já é de outra RNC."])
             self._marcar_versao("rnc", rnc, forcar, agora or datetime.datetime.now())
             self._conexao.execute(f"UPDATE rnc SET {campos} WHERE id = ?",
                                   self._valores(rnc) + (rnc.id,))

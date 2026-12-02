@@ -32,6 +32,7 @@ from gestao_rnc.regras.codigos import (
     defeito_por_extenso,
 )
 from gestao_rnc.regras.devolucao import numero_por_extenso as numero_rrdm
+from gestao_rnc.regras.numeracao import formatar, separar
 from gestao_rnc.regras.prazos import prazo_avaliacao
 from gestao_rnc.regras.rnc import (
     Rnc,
@@ -43,7 +44,8 @@ from gestao_rnc.regras.rnc import (
 )
 
 DICAS = {
-    "numero": "Número dado pelo programa: escreva-o na folha de papel antes de digitalizar.",
+    "numero": ("Número sugerido pelo programa (dá para mudar). Depois o programa continua a "
+                   "partir do maior número do ano. Escreva-o na folha antes de digitalizar."),
     "operacao": "Serviço: a bobina é do cliente, a MG só corta. "
                 "Venda: a MG compra, corta e vende.",
     "detectado": "Quem achou o problema. Achado pelo cliente = escape (a falha passou por nós).",
@@ -105,7 +107,9 @@ class FichaRnc(QObject):
         self.alterado = self.gravou = False
         self._erros = []
         r = rnc
+        self.sugerido = self.numero
         self.valores = {
+            "numero": self.numero,
             "chegada": (r.chegada if r else agora).strftime("%d/%m/%Y %H:%M"),
             "parado": bool(r and r.cliente_parado), "nf": r.nf if r else "",
             "of": r.of if r else "", "cliente": r.cliente if r else "",
@@ -246,6 +250,8 @@ class FichaRnc(QObject):
             valor = None
         self.valores[campo] = valor
         self.alterado = True
+        if campo == "numero":
+            self.numero = valor.strip()
         if campo == "cliente":
             self.confirmou_nome_novo = False
         self.mudou.emit()
@@ -390,9 +396,13 @@ class FichaRnc(QObject):
         chegada = data_hora_do_texto(v["chegada"])
         if chegada is None and v["chegada"].strip():
             erros.append("Data da chegada inválida: use dd/mm/aaaa hh:mm.")
+        partes = separar(v["numero"])
+        numero = formatar(*partes) if partes else v["numero"].strip()
+        if partes and self.repo.numero_em_uso(numero, self.rnc.id if self.rnc else None):
+            erros.append(f"O número {numero} já é de outra RNC (veja também a Lixeira).")
         base = self.rnc
         rnc = Rnc(
-            numero=self.numero, chegada=chegada, cliente=v["cliente"], defeito=v["defeito"],
+            numero=numero, chegada=chegada, cliente=v["cliente"], defeito=v["defeito"],
             origem=v["origem"], detectado_por=v["detectado"], cliente_parado=v["parado"],
             operacao=v["operacao"], produto=v["produto"], lote=v["lote"],
             quantidade_kg=kg["quantidade"], descricao=v["descricao"],
@@ -438,7 +448,8 @@ class FichaRnc(QObject):
             self.confirmou_nome_novo = True
         try:
             if rnc.id is None:
-                rnc = self.repo.incluir_rnc(rnc)
+                rnc = self.repo.incluir_rnc(
+                    rnc, numero_digitado=rnc.numero != self.sugerido)
             else:
                 resultado = conflito.gravar(
                     self.janela, f"RNC {rnc.numero}",
@@ -456,6 +467,9 @@ class FichaRnc(QObject):
             return False
         self.rnc = rnc
         self.numero = rnc.numero   # outro computador pode ter usado o número antes
+        if self.valores["numero"] != rnc.numero:
+            self.valores["numero"] = rnc.numero
+            self.carregou.emit()
         self.pdf_escolhido = None
         self.alterado = False
         self.gravou = True
