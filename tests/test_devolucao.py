@@ -44,7 +44,7 @@ def test_soma_diferente_e_so_aviso():
     assert conferir(devolucao) == []
     assert "960" in avisos(devolucao)[0] and "1.500" in avisos(devolucao)[0]
     devolucao.quantidade_kg = 960
-    assert avisos(devolucao) == []
+    assert all("960" not in aviso for aviso in avisos(devolucao))   # soma bate: só "falta preencher"
 
 
 def test_pesos_impossiveis_sao_erro():
@@ -58,9 +58,12 @@ def test_pesos_impossiveis_sao_erro():
     assert "No máximo 4 linhas de notas e pesagem." in conferir(cheia)
 
 
-def test_precisa_de_data_e_cliente():
-    assert conferir(Devolucao()) == ["Falta a data do recebimento (dd/mm/aaaa).",
-                                     "Falta o cliente."]
+def test_pode_salvar_em_branco_e_faltando_vira_aviso():
+    assert conferir(Devolucao()) == []                       # sem travas (pedido de 2026-12-02)
+    assert "cliente" in avisos(Devolucao())[0] and "motivo" in avisos(Devolucao())[0]
+    assert conferir(_dev(motivo_tipo="Outro")) == [
+        "Tipo de motivo desconhecido (Qualidade ou Venda)."]
+    assert conferir(_dev(motivo_tipo="Venda")) == []
     assert conferir(_dev(numero="15/26")) == []
     assert conferir(_dev(numero="abc")) == ["Número da RRDM: use NNN/AA (ex.: 015/26)."]
 

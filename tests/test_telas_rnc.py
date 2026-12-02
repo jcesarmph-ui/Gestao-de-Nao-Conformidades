@@ -57,7 +57,6 @@ def test_erros_em_vermelho_sem_salvar(app, repo):
     texto = ficha.erros.text()
     assert "Data da chegada inválida" in texto
     assert "Quantidade: digite só números" in texto
-    assert "Falta o cliente" in texto
     assert "Falta a data" not in texto
     assert repo.listar_rncs() == []
 

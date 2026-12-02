@@ -94,8 +94,10 @@ def test_ficha_qml_nova_rnc(app, repo, tmp_path, monkeypatch):
     ficha = janela.ficha
     assert janela.paginas.currentWidget() is janela.ficha_qml   # mesma janela
     assert ficha.nova and ficha.numeroRnc == "002/26"
+    ficha.definir("quantidade", "abc")
     assert not ficha.salvar()
-    assert "cliente" in ficha.erros
+    assert "digite só números" in ficha.erros
+    ficha.definir("quantidade", "")
     ficha.definir("cliente", "cliente alfa ltda")
     assert "nome novo" in ficha.avisoCliente and "Cliente Alfa" in ficha.avisoCliente
     assert ficha.sugestoes("alf") == ["Cliente Alfa"]
@@ -155,7 +157,7 @@ def test_devolucao_qml_registro_proprio(app, repo, tmp_path, monkeypatch):
     assert janela.paginas.currentWidget() is janela.devolucao_qml
     dev = janela.devolucao
     assert dev.campos["numero"] == "001/26" and dev.nova and dev.titulo == "RRDM 001/26"
-    assert not dev.salvar() and "Falta o cliente" in dev.erros      # data já vem de hoje
+    assert "cliente" in dev.avisos                    # falta é só aviso, não impede salvar
     dev.definir("cliente", "Cliente Alfa")
     dev.definir("motivo", "SUP-01")
     dev.definir("lote", "MG-20123")
