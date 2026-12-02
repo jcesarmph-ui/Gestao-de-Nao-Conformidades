@@ -34,6 +34,7 @@ from gestao_rnc.interface.estilo import CORES, aplicar_tema, estilo, tema_atual
 from gestao_rnc.interface.janela import LARGURA_MENU, JanelaPrincipal
 from gestao_rnc.interface.preferencias import ler_tema
 from gestao_rnc.interface.recursos import ocultar_pasta, recurso
+from gestao_rnc.interface_qml.codigos import Codigos
 from gestao_rnc.interface_qml.ficha_acao import FichaAcao
 from gestao_rnc.interface_qml.ficha_devolucao import FichaDevolucao
 from gestao_rnc.interface_qml.ficha_licao import FichaLicao
@@ -73,16 +74,22 @@ class JanelaQml(JanelaPrincipal):
         super().__init__(*args, **kwargs)
         self.setStyleSheet(self._estilo_qml())
         # Ficha da RNC: página da própria janela (fora do menu), aberta pela lista.
+        self.codigos = Codigos(self.repo)   # códigos de defeito/disposição criados pela tela
         self.ficha = FichaRnc(self.repo, self)
         self.ficha.terminou.connect(self._ficha_terminou)
-        self.ficha_qml = self._quadro_qml("FichaRnc.qml", {"ficha": self.ficha})
+        self.ficha_qml = self._quadro_qml("FichaRnc.qml", {"ficha": self.ficha,
+                                                           "codigos": self.codigos})
         self.ficha_qml.setMinimumHeight(760)
         self.paginas.addWidget(self.ficha_qml)
         self.pagina_rncs.ao_abrir = self.abrir_ficha
         # Devolução (RRDM): registro próprio, aberto pela lista de Devoluções.
         self.devolucao = FichaDevolucao(self.repo, self)
         self.devolucao.terminou.connect(self._devolucao_terminou)
-        self.devolucao_qml = self._quadro_qml("FichaDevolucao.qml", {"ficha": self.devolucao})
+        self.devolucao_qml = self._quadro_qml("FichaDevolucao.qml", {
+            "ficha": self.devolucao, "codigos": self.codigos})
+        # Código novo criado numa ficha aparece também na outra.
+        self.codigos.mudou.connect(self.ficha.opcoesMudaram)
+        self.codigos.mudou.connect(self.devolucao.opcoesMudaram)
         self.devolucao_qml.setMinimumHeight(760)
         self.paginas.addWidget(self.devolucao_qml)
         self.pagina_devolucoes.ao_abrir = self.abrir_devolucao

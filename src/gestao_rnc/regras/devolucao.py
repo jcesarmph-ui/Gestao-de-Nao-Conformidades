@@ -13,7 +13,7 @@ líquido diferente da quantidade é só aviso amarelo.
 import datetime
 from dataclasses import dataclass, field
 
-from gestao_rnc.regras.codigos import DEFEITOS, ORIGENS
+from gestao_rnc.regras.codigos import DEFEITOS, MOTIVOS_RRDM, ORIGENS
 from gestao_rnc.regras.numeracao import separar
 from gestao_rnc.regras.rnc import kg_para_tela
 
@@ -60,6 +60,7 @@ class Devolucao:
     lote: str = ""
     motivo: str | None = None        # código de defeito (mesma lista da RNC)
     origem: str | None = None
+    motivo_tipo: str | None = None   # "Qualidade" ou "Venda" (por que o material voltou)
     descricao: str = ""
     pdf: str | None = None
     nf_cliente: str = ""
@@ -113,15 +114,13 @@ def soma_liquido(pesagens: list[Pesagem]) -> float | None:
 
 
 def conferir(devolucao: Devolucao) -> list[str]:
-    """Erros (vermelho): falta a data ou o cliente, número fora do formato, números
-    impossíveis."""
+    """Erros (vermelho): número fora do formato e números impossíveis. Pode salvar em branco
+    (pedido de 2026-12-02); o que falta vira aviso amarelo em `avisos`."""
     erros = []
     if devolucao.numero.strip() and separar(devolucao.numero) is None:
         erros.append("Número da RRDM: use NNN/AA (ex.: 015/26).")
-    if devolucao.recebida_em is None:
-        erros.append("Falta a data do recebimento (dd/mm/aaaa).")
-    if not devolucao.cliente.strip():
-        erros.append("Falta o cliente.")
+    if devolucao.motivo_tipo is not None and devolucao.motivo_tipo not in MOTIVOS_RRDM:
+        erros.append("Tipo de motivo desconhecido (Qualidade ou Venda).")
     if devolucao.motivo is not None and devolucao.motivo not in dict(DEFEITOS):
         erros.append("Motivo desconhecido.")
     if devolucao.origem is not None and devolucao.origem not in ORIGENS:
@@ -143,9 +142,17 @@ def conferir(devolucao: Devolucao) -> list[str]:
 
 def avisos(devolucao: Devolucao) -> list[str]:
     """Avisos (amarelo): não impedem salvar."""
+    lista = []
     soma = soma_liquido(devolucao.pesagens)
     if soma is not None and devolucao.quantidade_kg is not None \
             and abs(soma - devolucao.quantidade_kg) > 0.0005:
-        return [f"A soma do peso líquido ({kg_para_tela(soma)} kg) é diferente da quantidade "
-                f"({kg_para_tela(devolucao.quantidade_kg)} kg)."]
-    return []
+        lista.append(f"A soma do peso líquido ({kg_para_tela(soma)} kg) é diferente da "
+                     f"quantidade ({kg_para_tela(devolucao.quantidade_kg)} kg).")
+    faltam = [nome for nome, valor in (("cliente", devolucao.cliente.strip()),
+                                       ("motivo", devolucao.motivo),
+                                       ("tipo do motivo", devolucao.motivo_tipo),
+                                       ("quantidade", devolucao.quantidade_kg)) if not valor]
+    if faltam:
+        lista.append(f"Falta preencher: {', '.join(faltam)} "
+                     "(dá para salvar assim e completar depois).")
+    return lista

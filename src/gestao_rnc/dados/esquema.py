@@ -5,13 +5,15 @@ Fase 0.3 (versão 3): NF e OF na RNC, `devolucao` (RQ66) e `devolucao_pesagem`.
 Fase 0.4 (versão 4): ação corretiva 8D (`acao_corretiva` e tabelas ligadas).
 Fase 0.5 (versão 5): lições aprendidas (`licao`).
 Versão 7 (programa 1.2.0): a devolução vira registro próprio, sem precisar de RNC.
+Versão 8 (programa 1.3.0): campos novos da RNC (detector, análise, orientação de retrabalho,
+aprovação após retrabalho), motivo Qualidade/Venda na RRDM e códigos criados pelo usuário.
 A versão do esquema fica em `metadados`.
 """
 
 import sqlite3
 from pathlib import Path
 
-VERSAO_ESQUEMA = 7
+VERSAO_ESQUEMA = 8
 
 TABELAS_INICIO = """
 CREATE TABLE IF NOT EXISTS metadados (
@@ -108,6 +110,14 @@ CREATE TABLE IF NOT EXISTS devolucao (
 """
 
 TABELAS_FIM = """
+-- Códigos criados pelo usuário (defeito/motivo e disposição), além dos de fábrica.
+CREATE TABLE IF NOT EXISTS codigo_extra (
+    tipo TEXT NOT NULL,          -- 'defeito' ou 'disposicao'
+    codigo TEXT NOT NULL,        -- defeito: SUP-06; disposição: o próprio nome
+    nome TEXT NOT NULL,
+    criado_em TEXT,
+    PRIMARY KEY (tipo, codigo)
+);
 CREATE TABLE IF NOT EXISTS devolucao_pesagem (
     devolucao_id INTEGER NOT NULL REFERENCES devolucao(id) ON DELETE CASCADE,
     ordem INTEGER NOT NULL,
@@ -259,6 +269,19 @@ def criar_tabelas(conexao: sqlite3.Connection) -> None:
                              ("alterado_em", "TEXT DEFAULT ''")):
             if coluna not in existentes:
                 conexao.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+    # Versão 7 → 8: campos novos (todos opcionais).
+    novas = {
+        "rnc": ("detectado_nome", "detectado_data", "info_visuais", "analise_responsavel",
+                "analise_data", "disposicao_descricao", "orientacao_retrabalho",
+                "orientacao_responsavel", "orientacao_data", "aprov_seguida",
+                "aprov_nova_rncp", "aprov_produto", "aprov_responsavel", "aprov_data"),
+        "devolucao": ("motivo_tipo",),
+    }
+    for tabela, colunas_novas in novas.items():
+        existentes = {linha[1] for linha in conexao.execute(f"PRAGMA table_info({tabela})")}
+        for coluna in colunas_novas:
+            if coluna not in existentes:
+                conexao.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} TEXT")
     if versao(conexao) < VERSAO_ESQUEMA:
         conexao.execute("INSERT OR REPLACE INTO metadados (chave, valor) "
                         "VALUES ('versao_esquema', ?)", (str(VERSAO_ESQUEMA),))

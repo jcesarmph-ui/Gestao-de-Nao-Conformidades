@@ -27,6 +27,7 @@ ComboBox {
     Connections {
         target: ficha
         function onCarregou() { lista.recarregar() }
+        function onOpcoesMudaram() { Qt.callLater(lista.recarregar) }
     }
     onActivated: ficha.definir(chave, currentValue)
 

@@ -11,6 +11,10 @@ from gestao_rnc.regras.codigos import DEFEITOS, DETECTADO_POR, DISPOSICOES, OPER
 from gestao_rnc.regras.numeracao import separar
 
 
+SIM_NAO = ("sim", "nao")
+SIM_NAO_NA = ("sim", "nao", "na")
+
+
 @dataclass
 class Rnc:
     numero: str
@@ -32,6 +36,22 @@ class Rnc:
     reprovada_kg: float | None = None
     teve_devolucao: bool = False
     pdf: str | None = None
+    # Campos da folha que faltavam (pedido de 2026-12-02); todos opcionais.
+    detectado_nome: str = ""
+    detectado_data: datetime.date | None = None
+    info_visuais: str = ""
+    analise_responsavel: str = ""
+    analise_data: datetime.date | None = None
+    disposicao_descricao: str = ""
+    orientacao_retrabalho: str = ""
+    orientacao_responsavel: str = ""
+    orientacao_data: datetime.date | None = None
+    # Aprovação após retrabalho: "sim" / "nao" (produto também aceita "na"); None = não respondido.
+    aprov_seguida: str | None = None
+    aprov_nova_rncp: str | None = None
+    aprov_produto: str | None = None
+    aprov_responsavel: str = ""
+    aprov_data: datetime.date | None = None
     lancado_por: str = ""
     criado_em: datetime.datetime | None = None
     versao: int = 0               # sobe a cada gravação (aviso de duas pessoas na mesma ficha)
@@ -45,16 +65,13 @@ class Rnc:
 def conferir(rnc: Rnc) -> list[str]:
     """Mensagens de erro (vazia = pode salvar). Aparecem em vermelho na área de avisos.
 
-    Poucas travas (pedido de 2026-11-24): só a data e o cliente/fornecedor são obrigatórios, e os
-    números não podem ser impossíveis. O resto que faltar vira só aviso amarelo (`pendencias`).
+    Sem travas de preenchimento (pedido de 2026-12-02: "nunca vai usar todas as informações"):
+    pode salvar até em branco; só número/data impossíveis são erro. O que faltar vira aviso
+    amarelo (`pendencias`).
     """
     erros = []
     if rnc.numero.strip() and separar(rnc.numero) is None:   # vazio: o programa numera
         erros.append("Número da RNC: use NNN/AA (ex.: 130/26).")
-    if not rnc.cliente.strip():
-        erros.append("Falta o cliente / fornecedor.")
-    if rnc.chegada is None:
-        erros.append("Falta a data e hora da chegada (dd/mm/aaaa hh:mm).")
     if rnc.defeito is not None and rnc.defeito not in dict(DEFEITOS):
         erros.append("Defeito desconhecido.")
     if rnc.origem is not None and rnc.origem not in ORIGENS:
@@ -65,6 +82,11 @@ def conferir(rnc: Rnc) -> list[str]:
         erros.append("Tipo de operação desconhecido.")
     if rnc.disposicao is not None and rnc.disposicao not in DISPOSICOES:
         erros.append("Disposição desconhecida.")
+    for nome, valor, aceitos in (("A disposição foi seguida?", rnc.aprov_seguida, SIM_NAO),
+                                 ("Nova RNCP?", rnc.aprov_nova_rncp, SIM_NAO),
+                                 ("Produto aprovado?", rnc.aprov_produto, SIM_NAO_NA)):
+        if valor is not None and valor not in aceitos:
+            erros.append(f"{nome}: resposta desconhecida.")
     for nome, valor in (("Quantidade", rnc.quantidade_kg),
                         ("Quantidade aprovada", rnc.aprovada_kg),
                         ("Quantidade reprovada", rnc.reprovada_kg)):
@@ -79,7 +101,7 @@ def conferir(rnc: Rnc) -> list[str]:
 def pendencias(rnc: Rnc) -> list[str]:
     """O que é bom preencher mas não impede salvar (aviso amarelo "Falta preencher: ...")."""
     faltam = []
-    for nome, valor in (("defeito", rnc.defeito), ("origem", rnc.origem),
+    for nome, valor in (("cliente / fornecedor", rnc.cliente.strip()), ("defeito", rnc.defeito), ("origem", rnc.origem),
                         ("detectado por", rnc.detectado_por), ("tipo de operação", rnc.operacao),
                         ("quantidade", rnc.quantidade_kg), ("disposição", rnc.disposicao)):
         if valor is None or valor == "":
