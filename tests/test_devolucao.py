@@ -44,7 +44,7 @@ def test_soma_diferente_e_so_aviso():
     assert conferir(devolucao) == []
     assert "960" in avisos(devolucao)[0] and "1.500" in avisos(devolucao)[0]
     devolucao.quantidade_kg = 960
-    assert all("960" not in aviso for aviso in avisos(devolucao))   # soma bate: só "falta preencher"
+    assert all("960" not in aviso for aviso in avisos(devolucao))   # soma bate
 
 
 def test_pesos_impossiveis_sao_erro():

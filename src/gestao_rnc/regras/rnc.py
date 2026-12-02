@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from gestao_rnc.regras.codigos import DEFEITOS, DETECTADO_POR, DISPOSICOES, OPERACOES, ORIGENS
 from gestao_rnc.regras.numeracao import separar
 
-
 SIM_NAO = ("sim", "nao")
 SIM_NAO_NA = ("sim", "nao", "na")
 
@@ -101,8 +100,8 @@ def conferir(rnc: Rnc) -> list[str]:
 def pendencias(rnc: Rnc) -> list[str]:
     """O que é bom preencher mas não impede salvar (aviso amarelo "Falta preencher: ...")."""
     faltam = []
-    for nome, valor in (("cliente / fornecedor", rnc.cliente.strip()), ("defeito", rnc.defeito), ("origem", rnc.origem),
-                        ("detectado por", rnc.detectado_por), ("tipo de operação", rnc.operacao),
+    for nome, valor in (("cliente / fornecedor", rnc.cliente.strip()), ("defeito", rnc.defeito),
+                        ("origem", rnc.origem), ("detectado por", rnc.detectado_por), ("tipo de operação", rnc.operacao),
                         ("quantidade", rnc.quantidade_kg), ("disposição", rnc.disposicao)):
         if valor is None or valor == "":
             faltam.append(nome)

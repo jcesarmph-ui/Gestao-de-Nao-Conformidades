@@ -19,11 +19,7 @@ from gestao_rnc import __version__
 from gestao_rnc.dados.repositorio import Repositorio
 from gestao_rnc.interface.recursos import recurso
 from gestao_rnc.interface.tema_icones import arquivo_do_icone
-from gestao_rnc.regras import indicadores as ind
-from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
 from gestao_rnc.regras.acao_corretiva import reincidencias_sem_acao, situacao
-from gestao_rnc.regras.codigos import DEFEITOS
-from gestao_rnc.regras.rnc import pendencias
 
 # Cores. Estrutura (pedido de 2026-11-30, "está muito genérico"): fundo da janela em degradê,
 # um PALCO (painel grande com cor própria) onde ficam as páginas, cartões num tom diferente do
@@ -55,8 +51,7 @@ TEMAS = _paleta(
      "fundo": "#f3f1fd", "cartao": "#ffffff", "texto": "#1b1840", "dica": "#625d8c",
      "linha": "#e1ddf6", "pilula": "#b6abff", "pilulaTexto": "#1d1060", "numero": "#4b3fb0",
      "menuTexto": "#d0ccf5", "mouse": "#e7e3fa", "campo": "#f8f7fe", "info": "#4b3fb0"})
-PAGINAS = ["Painel", "RNCs", "Devoluções", "Ações corretivas", "Lições aprendidas",
-           "Indicadores", "Lixeira"]
+PAGINAS = ["Painel", "RNCs", "RRDMs", "Ações corretivas", "Lições aprendidas", "Lixeira"]
 
 
 def logo_com_letra_preta(origem: Path) -> Path:
@@ -90,8 +85,6 @@ class Ponte(QObject):
         self._hoje = hoje
         self.ao_trocar_tema = ao_trocar_tema   # grava a escolha da pessoa (QSettings)
         self._cartoes: list[dict] = []
-        self._ultimas: list[dict] = []
-        self._pareto: list[dict] = []
         self._logo_claro: Path | None = None
         self._pagina = 0
         self.atualizar()
@@ -129,18 +122,6 @@ class Ponte(QObject):
     @Property("QVariantList", notify=mudou)
     def cartoes(self) -> list[dict]:
         return self._cartoes
-
-    @Property("QVariantList", notify=mudou)
-    def ultimas(self) -> list[dict]:
-        return self._ultimas
-
-    @Property("QVariantList", notify=mudou)
-    def pareto(self) -> list[dict]:
-        return self._pareto
-
-    @Property(str, notify=mudou)
-    def anoAtual(self) -> str:  # noqa: N802
-        return str(self.hoje().year)
 
     # --- Funções que o QML chama ------------------------------------------------------------
 
@@ -191,7 +172,7 @@ class Ponte(QObject):
         self._cartoes = [
             {"valor": len(do_ano), "nome": f"RNCs em {hoje.year}",
              "dica": "Registros de não conformidade que chegaram este ano"},
-            {"valor": devolucoes_mes, "nome": "Devoluções no mês",
+            {"valor": devolucoes_mes, "nome": "RRDMs no mês",
              "dica": "Devoluções de material (RRDM) recebidas neste mês"},
             {"valor": sum(1 for a in acoes if not a.encerrada_em),
              "nome": "Ações corretivas abertas",
@@ -203,24 +184,6 @@ class Ponte(QObject):
              "dica": "Problemas repetidos (mesmo defeito 3× no mesmo cliente em 90 dias)"
               " sem ação corretiva"},
         ]
-        nomes = dict(DEFEITOS)
-        self._ultimas = []
-        for r in rncs[:14]:
-            acao = ligacoes.get(r.id)
-            if acao:
-                etiqueta, cor = numero_ac(acao[0][1]), "info"
-            elif pendencias(r):
-                etiqueta, cor = "Falta preencher", "aviso"
-            else:
-                etiqueta, cor = "Completa", "certo"
-            self._ultimas.append({
-                "numero": r.numero, "cliente": r.cliente,
-                "defeito": nomes.get(r.defeito, "—"), "etiqueta": etiqueta, "cor": cor})
-        barras = ind.pareto_defeitos([r for r in do_ano if r.defeito])[:10]
-        maior = barras[0].quantidade if barras else 1
-        self._pareto = [{"nome": nomes.get(b.nome.split(" ", 1)[0], b.nome),
-                         "quantidade": b.quantidade, "fracao": b.quantidade / maior}
-                        for b in barras]
         self.mudou.emit()
 
     def hoje(self) -> datetime.date:

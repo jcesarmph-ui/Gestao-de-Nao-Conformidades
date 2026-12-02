@@ -19,7 +19,6 @@ from gestao_rnc.dados.esquema import conectar, criar_tabelas
 from gestao_rnc.regras.acao_corretiva import NUMERO_INICIAL as AC_INICIAL
 from gestao_rnc.regras.acao_corretiva import SEIS_M, AcaoCorretiva, Tarefa
 from gestao_rnc.regras.acao_corretiva import conferir as conferir_acao
-from gestao_rnc.regras.devolucao import NUMERO_INICIAL as RRDM_INICIAL
 from gestao_rnc.regras.codigos import (
     DEFEITOS,
     DISPOSICOES,
@@ -27,6 +26,7 @@ from gestao_rnc.regras.codigos import (
     definir_extras,
     proximo_codigo,
 )
+from gestao_rnc.regras.devolucao import NUMERO_INICIAL as RRDM_INICIAL
 from gestao_rnc.regras.devolucao import Devolucao, Pesagem
 from gestao_rnc.regras.devolucao import conferir as conferir_devolucao
 from gestao_rnc.regras.licao import Licao

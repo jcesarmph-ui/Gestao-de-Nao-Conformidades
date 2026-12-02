@@ -17,10 +17,14 @@ from gestao_rnc.dados.exportar import exportar_power_bi
 from gestao_rnc.dados.repositorio import Repositorio
 from gestao_rnc.interface.pagina_indicadores import MAX_LINHAS_RANKING, juntar_demais
 from gestao_rnc.regras import indicadores as ind
-from gestao_rnc.regras.rnc import kg_para_tela
+from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
+from gestao_rnc.regras.codigos import DEFEITOS, defeito_por_extenso
+from gestao_rnc.regras.devolucao import avisos as avisos_rrdm
+from gestao_rnc.regras.rnc import kg_para_tela, pendencias
 
 PASTA_QML = Path(__file__).parent / "qml"
 PERIODO_PADRAO = 2   # últimos 12 meses
+MAX_REGISTROS = 60   # linhas mostradas na lista de baixo (o resto some com o filtro/período)
 
 DICAS = {
     "RNCs": "Registros de não conformidade que chegaram no período",
@@ -28,7 +32,7 @@ DICAS = {
     "Escape": "Escape = o CLIENTE achou o problema (escapou da MG). Quanto menor, melhor: "
               "a inspeção interna pegou antes",
     "Defeito que mais aparece": "O primeiro do Pareto: por onde começar",
-    "Devoluções": "Devoluções de material (RRDM) recebidas no período",
+    "RRDMs": "Devoluções de material (RRDM) recebidas no período",
     "Quantidade devolvida": "Soma do peso devolvido no período (kg)",
     "Clientes": "Quantos clientes / fornecedores diferentes devolveram material",
     "Motivo que mais aparece": "O primeiro do Pareto: por onde começar",
@@ -42,10 +46,10 @@ TEXTOS = (
      "Nenhuma RNC com defeito no período.", "mes": "RNCs por mês (últimos 12 meses)",
      "vazio_mes": "Nenhuma RNC nos últimos 12 meses.", "mais": "Defeito que mais aparece",
      "dica_mes": "Para ver se as RNCs estão caindo depois das ações (o C do PDCA: checar)."},
-    {"registro": "devoluções", "pareto": "Pareto dos motivos", "vazio_pareto":
-     "Nenhuma devolução com motivo no período.", "mes": "Devoluções por mês (últimos 12 meses)",
-     "vazio_mes": "Nenhuma devolução nos últimos 12 meses.", "mais": "Motivo que mais aparece",
-     "dica_mes": "Para ver se as devoluções estão caindo (o C do PDCA: checar)."},
+    {"registro": "RRDMs", "pareto": "Pareto dos motivos", "vazio_pareto":
+     "Nenhuma RRDM com motivo no período.", "mes": "RRDMs por mês (últimos 12 meses)",
+     "vazio_mes": "Nenhuma RRDM nos últimos 12 meses.", "mais": "Motivo que mais aparece",
+     "dica_mes": "Para ver se as RRDMs estão caindo (o C do PDCA: checar)."},
 )
 
 
@@ -67,7 +71,8 @@ class Indicadores(QObject):
         self._periodo = PERIODO_PADRAO
         self._tipo = 0   # 0 = RNCP, 1 = RRDM
         self._dados: dict = {"cartoes": [], "pareto": [], "meses": [], "rankings": [],
-                             "contagem": ""}
+                             "contagem": "", "registros": [], "mais": ""}
+        self._filtro = ""          # código do defeito/motivo escolhido no Pareto ("" = todos)
         self._exportado = ""
         self._exportado_erro = False
 
@@ -119,6 +124,23 @@ class Indicadores(QObject):
     def exportadoErro(self) -> bool:  # noqa: N802
         return self._exportado_erro
 
+    @Property("QVariantList", notify=mudou)
+    def registros(self) -> list[dict]:
+        return self._dados["registros"]
+
+    @Property(str, notify=mudou)
+    def maisRegistros(self) -> str:  # noqa: N802
+        return self._dados["mais"]
+
+    @Property(str, notify=mudou)
+    def tituloRegistros(self) -> str:  # noqa: N802
+        return f"{TEXTOS[self._tipo]['registro']} do período"
+
+    @Property(str, notify=mudou)
+    def filtro(self) -> str:
+        """Nome do defeito/motivo escolhido no Pareto (vazio = sem filtro)."""
+        return defeito_por_extenso(self._filtro) if self._filtro else ""
+
     @Slot(int)
     def escolherPeriodo(self, numero: int) -> None:  # noqa: N802
         self._periodo = numero
@@ -127,7 +149,20 @@ class Indicadores(QObject):
     @Slot(int)
     def escolherTipo(self, numero: int) -> None:  # noqa: N802
         self._tipo = numero
+        self._filtro = ""
         self.preencher()
+
+    @Slot(str)
+    def filtrar(self, nome: str) -> None:
+        """Clique numa barra do Pareto ("SUP-01 Oxidação") ou no ✕ do filtro ("")."""
+        codigo = nome.split(" ", 1)[0] if nome else ""
+        self._filtro = "" if codigo == self._filtro or not self.pagina.codigo_valido(codigo) \
+            else codigo
+        self.preencher()
+
+    @Slot(int)
+    def abrirRegistro(self, id_registro: int) -> None:  # noqa: N802
+        self.pagina.abrir_registro(self._tipo, id_registro)
 
     @Slot()
     def exportar(self) -> None:
@@ -159,7 +194,7 @@ class Indicadores(QObject):
         if devolucao:
             clientes = len({r.cliente for r in rncs if r.cliente})
             valores = {
-                "Devoluções": (str(resumo.total), ""),
+                "RRDMs": (str(resumo.total), ""),
                 "Quantidade devolvida": (kg_para_tela(resumo.kg) or "0", "kg"),
                 "Clientes": (str(clientes), "diferentes" if resumo.total else ""),
                 "Motivo que mais aparece": defeito,
@@ -186,7 +221,12 @@ class Indicadores(QObject):
                 {"nome": b.nome, "quantidade": str(b.quantidade),
                  "porcento": f"{b.porcento:.0f}%", "kg": kg_para_tela(b.kg)}
                 for b in lista[:MAX_LINHAS_RANKING]]})
+        no_filtro = [r for r in rncs if not self._filtro or r.defeito == self._filtro]
         self._dados = {
+            "registros": [self.pagina.linha_do_registro(r, devolucao)
+                          for r in no_filtro[:MAX_REGISTROS]],
+            "mais": (f"Mostrando {MAX_REGISTROS} de {len(no_filtro)}: use o período ou o Pareto "
+                     "para ver os outros." if len(no_filtro) > MAX_REGISTROS else ""),
             "cartoes": [{"nome": nome, "valor": v, "detalhe": d, "dica": DICAS[nome]}
                         for nome, (v, d) in valores.items()],
             "pareto": _barras_para_qml(barras, vitais),
@@ -209,6 +249,9 @@ class PaginaIndicadoresQml(QQuickWidget):
         self.hoje = hoje
         self.todas: list = []
         self.todas_devolucoes: list = []
+        self.acoes: dict = {}
+        self.ao_abrir_rnc = None    # a janela abre a ficha como página (mesma janela)
+        self.ao_abrir_rrdm = None
         self.pasta_exportada: Path | None = None
         self.indicadores = Indicadores(self)
         self.setResizeMode(QQuickWidget.SizeRootObjectToView)
@@ -224,7 +267,44 @@ class PaginaIndicadoresQml(QQuickWidget):
     def atualizar(self) -> None:
         self.todas = self.repo.listar_rncs()
         self.todas_devolucoes = self.repo.listar_devolucoes()
+        self.acoes = {rnc_id: ", ".join(numero_ac(n) for _i, n in lista)
+                      for rnc_id, lista in self.repo.acoes_da_rnc().items()}
         self.indicadores.preencher()
+
+    @staticmethod
+    def codigo_valido(codigo: str) -> bool:
+        return any(c == codigo for c, _n in DEFEITOS)
+
+    def linha_do_registro(self, r, devolucao: bool) -> dict:
+        """Uma linha da lista de registros do período."""
+        if devolucao:
+            faltam = any(a.startswith("Falta preencher") for a in avisos_rrdm(r))
+            etiqueta, cor = ("Falta preencher", "aviso") if faltam else ("Completa", "certo")
+            return {"id": r.id, "numero": r.numero, "data": f"{r.chegada:%d/%m/%Y}"
+                    if r.chegada else "", "cliente": r.cliente,
+                    "defeito": defeito_por_extenso(r.motivo), "origem": r.motivo_tipo or "",
+                    "etiqueta": etiqueta, "cor": cor}
+        acao = self.acoes.get(r.id)
+        if acao:
+            etiqueta, cor = acao, "info"
+        elif pendencias(r):
+            etiqueta, cor = "Falta preencher", "aviso"
+        else:
+            etiqueta, cor = "Completa", "certo"
+        return {"id": r.id, "numero": r.numero, "data": f"{r.chegada:%d/%m/%Y}",
+                "cliente": r.cliente, "defeito": defeito_por_extenso(r.defeito),
+                "origem": r.origem or "", "etiqueta": etiqueta, "cor": cor}
+
+    def abrir_registro(self, tipo: int, id_registro: int) -> None:
+        """Clique numa linha: abre a ficha da RNC (tipo 0) ou da RRDM (tipo 1)."""
+        if tipo == 1:
+            item = self.repo.obter_devolucao(id_registro)
+            chamar = self.ao_abrir_rrdm
+        else:
+            item = self.repo.obter_rnc(id_registro)
+            chamar = self.ao_abrir_rnc
+        if item is not None and chamar is not None:
+            chamar(item)
 
     def definir_modo(self, pode_editar: bool) -> None:
         """Exportar não muda o banco: vale também no modo consulta."""

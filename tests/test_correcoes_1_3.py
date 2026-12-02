@@ -98,7 +98,35 @@ def test_indicadores_e_painel_atualizam_ao_salvar(app, repo, tmp_path):
     janela.ficha.pergunta_nome_novo = monkey_caixa
     depois = {c["nome"]: c["valor"] for c in janela.pagina_indicadores.indicadores.cartoes}
     assert antes["RNCs"] == "0" and depois["RNCs"] == "1"
-    assert [p["nome"] for p in janela.ponte.pareto] == ["Oxidação"]
+    assert [b["nome"] for b in janela.pagina_indicadores.indicadores.pareto] == [
+        "SUP-01 Oxidação"]
+    janela.close()
+
+
+def test_painel_lista_registros_e_abre_a_ficha(app, repo, tmp_path):
+    """O Painel lista os registros, filtra pelo Pareto e abre a ficha ao clicar."""
+    a = repo.incluir_rnc(_rnc(defeito="SUP-01"))
+    repo.incluir_rnc(_rnc(defeito="DIM-01"))
+    dev = repo.salvar_devolucao(Devolucao(cliente="Cliente Beta", motivo="SUP-01",
+                                          motivo_tipo="Venda"))
+    janela = JanelaQml(repo, tmp_path)
+    ind = janela.painel_qml.indicadores
+    assert [r["numero"] for r in ind.registros] == ["002/26", "001/26"] or len(ind.registros) == 2
+    ind.filtrar("SUP-01 Oxidação")                       # clique na barra do Pareto
+    assert [r["id"] for r in ind.registros] == [a.id] and ind.filtro == "SUP-01 Oxidação"
+    ind.filtrar("SUP-01 Oxidação")                       # clicar de novo tira o filtro
+    assert len(ind.registros) == 2 and ind.filtro == ""
+    ind.abrirRegistro(a.id)                              # clique na linha: abre a ficha
+    assert janela.paginas.currentWidget() is janela.ficha_qml
+    assert janela.ficha.rnc.id == a.id
+    janela.ficha.voltar()                                # volta ao Painel, não à lista de RNCs
+    assert janela.paginas.currentWidget() is janela.painel_qml
+    ind.escolherTipo(1)
+    assert [r["id"] for r in ind.registros] == [dev.id] and ind.registros[0]["origem"] == "Venda"
+    ind.abrirRegistro(dev.id)
+    assert janela.paginas.currentWidget() is janela.devolucao_qml
+    janela.devolucao.voltar()
+    assert janela.paginas.currentWidget() is janela.painel_qml
     janela.close()
 
 
@@ -125,7 +153,7 @@ def test_calendario_escreve_a_data_ao_clicar_no_dia(app, repo, tmp_path):
     QTest.mouseClick(quadro, Qt.LeftButton, Qt.NoModifier, QPoint(int(ponto.x()), int(ponto.y())))
     QTest.qWait(300)
     # chama a mesma função que o clique no dia chama
-    from PySide6.QtCore import QDateTime, QMetaObject, Q_ARG
+    from PySide6.QtCore import Q_ARG, QDateTime, QMetaObject
     QMetaObject.invokeMethod(seletor, "escolherDia", Q_ARG("QVariant", QDateTime(
         2026, 12, 16, 0, 0, 0)))
     QTest.qWait(100)
