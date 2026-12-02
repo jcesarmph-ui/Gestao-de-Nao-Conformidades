@@ -324,3 +324,38 @@ def test_duas_pessoas_na_mesma_rnc(app, repo, tmp_path, monkeypatch):
     assert janela.ficha.salvar()
     assert repo.obter_rnc(rnc.id).lote == "MG-MEU"
     assert repo.obter_rnc(rnc.id).alterado_por == "qualidade1 - PC-1"
+
+
+def test_numero_da_rnc_pode_ser_mudado(app, repo, tmp_path):
+    """Pedido de 2026-12-02: o programa sugere o número, mas a pessoa sempre pode mudar."""
+    janela = JanelaQml(repo, tmp_path, identidade=("qualidade1", "PC-1"))
+    ano = datetime.date.today().year % 100
+    janela.abrir_ficha(None)
+    ficha = janela.ficha
+    assert ficha.campos["numero"] == f"001/{ano}"
+    ficha.definir("cliente", "Cliente Alfa")
+    ficha.confirmou_nome_novo = True
+    ficha.definir("numero", f"130/{ano}")
+    assert ficha.salvar()
+    primeira = repo.listar_rncs()[0]
+    assert primeira.numero == f"130/{ano}"
+    # A próxima continua a partir do maior número do ano.
+    janela.abrir_ficha(None)
+    assert janela.ficha.campos["numero"] == f"131/{ano}"
+    # Número repetido: erro em vermelho e nada é gravado.
+    janela.ficha.definir("cliente", "Cliente Alfa")
+    janela.ficha.definir("numero", f"130/{ano}")
+    assert not janela.ficha.salvar()
+    assert "já é de outra RNC" in janela.ficha.erros and len(repo.listar_rncs()) == 1
+    # Formato errado também é erro; "5/26" vira "005/26".
+    janela.ficha.definir("numero", "130")
+    assert not janela.ficha.salvar()
+    assert "NNN/AA" in janela.ficha.erros
+    janela.ficha.definir("numero", f"5/{ano}")
+    assert janela.ficha.salvar()
+    assert janela.ficha.campos["numero"] == f"005/{ano}"
+    # Uma RNC que já existe também pode mudar de número.
+    janela.abrir_ficha(repo.obter_rnc(primeira.id))
+    janela.ficha.definir("numero", f"200/{ano}")
+    assert janela.ficha.salvar()
+    assert repo.obter_rnc(primeira.id).numero == f"200/{ano}"

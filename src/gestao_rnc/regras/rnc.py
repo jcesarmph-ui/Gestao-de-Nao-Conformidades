@@ -8,6 +8,7 @@ import datetime
 from dataclasses import dataclass
 
 from gestao_rnc.regras.codigos import DEFEITOS, DETECTADO_POR, DISPOSICOES, OPERACOES, ORIGENS
+from gestao_rnc.regras.numeracao import separar
 
 
 @dataclass
@@ -48,6 +49,8 @@ def conferir(rnc: Rnc) -> list[str]:
     números não podem ser impossíveis. O resto que faltar vira só aviso amarelo (`pendencias`).
     """
     erros = []
+    if rnc.numero.strip() and separar(rnc.numero) is None:   # vazio: o programa numera
+        erros.append("Número da RNC: use NNN/AA (ex.: 130/26).")
     if not rnc.cliente.strip():
         erros.append("Falta o cliente / fornecedor.")
     if rnc.chegada is None:
