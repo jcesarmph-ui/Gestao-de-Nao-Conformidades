@@ -1,20 +1,26 @@
 """Ficha da devolução (substitui a RQ66 rev.01 "Registro de Recebimento de Devolução").
 
-Uma devolução por RNC, com número próprio RRDM NNN/AA (mesma regra da RNC). Tudo é opcional
-menos o vínculo com a RNC; o motivo é o defeito da própria RNC. Poucas travas: só número
-impossível é erro (negativo, tara maior que o peso bruto); a soma do peso líquido diferente da
-quantidade é só aviso amarelo.
+Desde a 1.2.0 (pedido de 2026-12-02) a devolução é um REGISTRO SEPARADO da RNC: quem lança
+escolhe se registra uma RNCP ou uma RRDM, cada uma com a sua numeração (RRDM NNN/AA, mesma
+regra da RNC: o programa sugere, a pessoa pode mudar). A devolução tem cliente, motivo (os
+mesmos códigos de defeito), origem e o resto da RQ66. Obrigatório só a data do recebimento e o
+cliente; os números impossíveis são erro (negativo, tara maior que o peso bruto); a soma do peso
+líquido diferente da quantidade é só aviso amarelo.
+
+`rnc_id` ficou só para as devoluções antigas, de quando eram ligadas a uma RNC.
 """
 
 import datetime
 from dataclasses import dataclass, field
 
+from gestao_rnc.regras.codigos import DEFEITOS, ORIGENS
+from gestao_rnc.regras.numeracao import separar
 from gestao_rnc.regras.rnc import kg_para_tela
 
 PREFIXO = "RRDM"
-# Continua a numeração do papel: a última RQ66 rev.01 vista foi a 002/26. Pode ser trocado
-# pelo metadado `numero_inicial_rrdm`.
-NUMERO_INICIAL = "003/26"
+# Sem número inicial fixo: começa em 001 e quem lança digita o número da folha (o programa
+# continua dali). Pode ser trocado pelo metadado `numero_inicial_rrdm`.
+NUMERO_INICIAL = None
 LINHAS_PESAGEM = 4
 FATURAMENTO = [
     ("fat_entrada_nf", "Lançamento da entrada da NF no sistema"),
@@ -47,8 +53,15 @@ class Pesagem:
 
 @dataclass
 class Devolucao:
-    rnc_id: int
     numero: str = ""
+    cliente: str = ""
+    operacao: str | None = None
+    produto: str = ""
+    lote: str = ""
+    motivo: str | None = None        # código de defeito (mesma lista da RNC)
+    origem: str | None = None
+    descricao: str = ""
+    pdf: str | None = None
     nf_cliente: str = ""
     quantidade_kg: float | None = None
     recebida_em: datetime.date | None = None
@@ -74,6 +87,19 @@ class Devolucao:
     alterado_por: str = ""        # quem salvou por último ("usuário - PC")
     alterado_em: str = ""         # quando (dd/mm/aaaa hh:mm)
     id: int | None = None
+    rnc_id: int | None = None     # só nas devoluções antigas (ligadas a uma RNC)
+    excluida_em: datetime.datetime | None = None
+    excluida_por: str = ""
+
+    # Para os indicadores tratarem a devolução como a RNC (data, defeito).
+    @property
+    def chegada(self) -> datetime.datetime | None:
+        return (datetime.datetime.combine(self.recebida_em, datetime.time())
+                if self.recebida_em else None)
+
+    @property
+    def defeito(self) -> str | None:
+        return self.motivo
 
 
 def numero_por_extenso(numero: str) -> str:
@@ -87,8 +113,19 @@ def soma_liquido(pesagens: list[Pesagem]) -> float | None:
 
 
 def conferir(devolucao: Devolucao) -> list[str]:
-    """Erros (vermelho): só os números impossíveis."""
+    """Erros (vermelho): falta a data ou o cliente, número fora do formato, números
+    impossíveis."""
     erros = []
+    if devolucao.numero.strip() and separar(devolucao.numero) is None:
+        erros.append("Número da RRDM: use NNN/AA (ex.: 015/26).")
+    if devolucao.recebida_em is None:
+        erros.append("Falta a data do recebimento (dd/mm/aaaa).")
+    if not devolucao.cliente.strip():
+        erros.append("Falta o cliente.")
+    if devolucao.motivo is not None and devolucao.motivo not in dict(DEFEITOS):
+        erros.append("Motivo desconhecido.")
+    if devolucao.origem is not None and devolucao.origem not in ORIGENS:
+        erros.append("Origem desconhecida.")
     if devolucao.quantidade_kg is not None and devolucao.quantidade_kg < 0:
         erros.append("Quantidade não pode ser negativa.")
     if len(devolucao.pesagens) > LINHAS_PESAGEM:
