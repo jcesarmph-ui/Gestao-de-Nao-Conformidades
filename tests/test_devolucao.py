@@ -1,6 +1,7 @@
 """Devolução (RRDM), registro próprio desde a 1.2.0: regras e banco (dados fictícios)."""
 
 import datetime
+import sqlite3
 
 import pytest
 
@@ -183,3 +184,27 @@ def test_banco_da_versao_2_ganha_nf_e_of(tmp_path):
     conexao.close()
     with Repositorio.abrir(caminho) as repo:
         assert repo.listar_rncs()[0].nf == ""
+
+
+def test_banco_com_pesagem_apontando_para_devolucao_v6_e_consertado(tmp_path):
+    """Defeito real (2026-12-03): a conversão 6 → 7 deixou a `devolucao_pesagem` apontando
+    para `devolucao_v6` (apagada) e nenhuma RRDM gravava."""
+    caminho = tmp_path / "quebrado.db"
+    with Repositorio.abrir(caminho):
+        pass
+    conexao = sqlite3.connect(caminho)
+    conexao.executescript("""
+        PRAGMA foreign_keys = OFF;
+        DROP TABLE devolucao_pesagem;
+        CREATE TABLE devolucao_pesagem (
+            devolucao_id INTEGER NOT NULL REFERENCES "devolucao_v6"(id) ON DELETE CASCADE,
+            ordem INTEGER NOT NULL, nf_mg TEXT, vol_of TEXT, bruto_kg REAL, tara_kg REAL,
+            PRIMARY KEY (devolucao_id, ordem));
+    """)
+    conexao.close()
+    with Repositorio.abrir(caminho) as repo:
+        devolucao = repo.salvar_devolucao(Devolucao(
+            numero="", cliente="Cliente Alfa", pesagens=[Pesagem(bruto_kg=100, tara_kg=10)]))
+        assert repo.obter_devolucao(devolucao.id).pesagens[0].liquido_kg == 90
+        assert not repo._conexao.execute(
+            "SELECT 1 FROM sqlite_master WHERE sql LIKE '%devolucao_v6%'").fetchall()

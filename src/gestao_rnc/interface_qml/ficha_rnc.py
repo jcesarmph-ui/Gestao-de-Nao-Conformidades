@@ -253,8 +253,7 @@ class FichaRnc(QObject):
         self.alterado = True
         if campo == "numero":
             self.numero = valor.strip()
-        if campo == "cliente":
-            self.mudou.emit()
+        self.mudou.emit()
 
     @Slot(str, result="QVariantList")
     def sugestoes(self, texto: str) -> list[str]:
@@ -464,6 +463,9 @@ class FichaRnc(QObject):
                 rnc.pdf = self.pdfs[0] if self.pdfs else None
         except ErroDeValidacao as erro:
             self._mostrar_erros(erro.mensagens)
+            return False
+        except Exception as erro:  # noqa: BLE001 — qualquer falha vira mensagem na tela
+            self._mostrar_erros([f"Não salvou (erro inesperado): {erro}"])
             return False
         self.rnc = rnc
         self.numero = rnc.numero   # outro computador pode ter usado o número antes

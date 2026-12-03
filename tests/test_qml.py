@@ -475,3 +475,56 @@ def test_datas_digitadas_do_jeito_que_der_e_cliente_novo_sem_caixa(app, repo, tm
     dev.definir("recebida", "3/12/26")
     assert dev.salvar() and repo.listar_devolucoes()[0].recebida_em == dia
     janela.close()
+
+
+def _textos_da_tela(item, trecho, achados):
+    texto = item.property("text")
+    if isinstance(texto, str) and trecho in texto:
+        achados.append(texto)
+    for filho in item.childItems():
+        _textos_da_tela(filho, trecho, achados)
+    return achados
+
+
+def test_totais_da_pesagem_mudam_na_tela_ao_digitar(app, repo, tmp_path):
+    """Defeito de 2026-12-03: os totais só mudavam ao clicar em "Mais uma linha" (a ficha não
+    avisava a tela a cada mudança). Confere o TEXTO DESENHADO, não só a conta."""
+    janela = JanelaQml(repo, tmp_path)
+    janela.ponte.abrirPagina(2)
+    janela.pagina_devolucoes.lista.abrir(0)
+    dev = janela.devolucao
+    raiz = janela.devolucao_qml.rootObject()
+    dev.definir("p0_bruto", "700")
+    dev.definir("p0_tara", "50")
+    app.processEvents()
+    assert _textos_da_tela(raiz, "Total bruto", []) == ["Total bruto: 700 kg"]
+    assert _textos_da_tela(raiz, "Soma do l", []) == ["Soma do líquido: 650 kg"]
+    janela.close()
+
+
+def test_toda_mudanca_avisa_a_tela_na_rnc_e_na_rrdm(app, repo, tmp_path):
+    janela = JanelaQml(repo, tmp_path)
+    for ficha, campo in ((janela.ficha, "descricao"), (janela.devolucao, "lote")):
+        ficha.abrir(None)
+        avisos = []
+        ficha.mudou.connect(lambda lista=avisos: lista.append(1))
+        ficha.definir(campo, "qualquer coisa")
+        assert avisos, f"{type(ficha).__name__}: mudar {campo} não avisou a tela"
+    janela.close()
+
+
+def test_clique_ativa_a_janela_e_o_quadro_qml(app, repo, tmp_path):
+    """Defeito de 2026-12-03: com a janela inativa, o 1º clique no campo não dava o teclado."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    from gestao_rnc.interface_qml.app import AtivarAoClicar
+    janela = JanelaQml(repo, tmp_path)
+    filtro = janela._ativar_ao_clicar
+    assert isinstance(filtro, AtivarAoClicar)
+    quadro = janela.devolucao_qml
+    quadro.clearFocus()
+    evento = QMouseEvent(QEvent.MouseButtonPress, QPointF(5, 5), QPointF(5, 5), Qt.LeftButton,
+                         Qt.LeftButton, Qt.NoModifier)
+    assert filtro.eventFilter(quadro, evento) is False     # o clique continua até o campo
+    janela.close()

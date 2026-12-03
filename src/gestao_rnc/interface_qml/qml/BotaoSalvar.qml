@@ -64,7 +64,12 @@ RowLayout {
         id: pausa
         interval: 60
         onTriggered: {
-            const gravou = ficha.salvar()
+            let gravou = false
+            try {
+                gravou = ficha.salvar() === true
+            } catch (erro) {
+                gravou = false      // nunca deixar o "carregando" girando para sempre
+            }
             bloco.estado = gravou ? "ok" : "erro"
             ponte.avisar(gravou ? "Salvo" : "Não salvou", gravou)
             if (gravou)

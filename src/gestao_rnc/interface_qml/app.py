@@ -16,7 +16,7 @@ import platform
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
@@ -65,6 +65,21 @@ def cores_antigas(nome: str) -> dict:
 def aplicar_tema_qml(nome: str) -> None:
     aplicar_tema(nome)
     CORES.update(cores_antigas(tema_atual()))
+
+
+class AtivarAoClicar(QObject):
+    """Primeiro clique num campo com a janela inativa (vindo de outro programa): o Windows
+    ativava a janela, mas o campo não recebia o teclado e era preciso clicar de novo. Agora o
+    clique ativa a janela e o quadro QML ANTES de chegar ao campo."""
+
+    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 — nome exigido pelo Qt
+        if evento.type() == QEvent.MouseButtonPress and isinstance(objeto, QQuickWidget):
+            janela = objeto.window()
+            if not janela.isActiveWindow():
+                janela.activateWindow()
+            if not objeto.hasFocus():
+                objeto.setFocus(Qt.MouseFocusReason)
+        return False
 
 
 class JanelaQml(JanelaPrincipal):
@@ -154,6 +169,9 @@ class JanelaQml(JanelaPrincipal):
     def _quadro_qml(self, arquivo: str, extras: dict | None = None) -> QQuickWidget:
         quadro = QQuickWidget()
         quadro.setResizeMode(QQuickWidget.SizeRootObjectToView)
+        if not hasattr(self, "_ativar_ao_clicar"):   # vale para todos os quadros QML
+            self._ativar_ao_clicar = AtivarAoClicar(self)
+            QApplication.instance().installEventFilter(self._ativar_ao_clicar)
         quadro.rootContext().setContextProperty("ponte", self._ponte())
         for nome, objeto in (extras or {}).items():
             quadro.rootContext().setContextProperty(nome, objeto)

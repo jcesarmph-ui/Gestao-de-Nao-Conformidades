@@ -248,6 +248,9 @@ def _separar_devolucao(conexao: sqlite3.Connection) -> None:
         return
     conexao.commit()
     conexao.execute("PRAGMA foreign_keys = OFF")   # senão apagar a tabela velha leva a pesagem
+    # Sem o modo antigo, o RENAME reescreve a referência da `devolucao_pesagem` para
+    # `devolucao_v6` (que é apagada logo depois) e nenhuma RRDM consegue mais gravar.
+    conexao.execute("PRAGMA legacy_alter_table = ON")
     try:
         with conexao:
             conexao.execute("ALTER TABLE devolucao RENAME TO devolucao_v6")
@@ -269,11 +272,39 @@ def _separar_devolucao(conexao: sqlite3.Connection) -> None:
                 "r.excluida_por FROM devolucao_v6 d LEFT JOIN rnc r ON r.id = d.rnc_id")
             conexao.execute("DROP TABLE devolucao_v6")
     finally:
+        conexao.execute("PRAGMA legacy_alter_table = OFF")
+        conexao.execute("PRAGMA foreign_keys = ON")
+
+
+def _consertar_referencias(conexao: sqlite3.Connection) -> None:
+    """Conserto (2026-12-03): bancos convertidos da versão 6 ficaram com a `devolucao_pesagem`
+    apontando para a tabela `devolucao_v6`, que não existe mais; toda gravação de RRDM dava
+    "no such table: main.devolucao_v6". Refaz só a ESTRUTURA da tabela, apontando para
+    `devolucao`; as linhas são copiadas iguais. Banco sem o defeito: não faz nada."""
+    quebradas = conexao.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table' "
+        "AND sql LIKE '%devolucao_v6%' AND name <> 'devolucao_v6'").fetchall()
+    if not quebradas:
+        return
+    conexao.commit()
+    conexao.execute("PRAGMA foreign_keys = OFF")
+    try:
+        with conexao:
+            for nome, sql in quebradas:
+                certo = sql.replace('"devolucao_v6"', "devolucao").replace("devolucao_v6",
+                                                                            "devolucao")
+                inicio = certo.index("(")
+                conexao.execute(f"CREATE TABLE {nome}_conserto " + certo[inicio:])
+                conexao.execute(f"INSERT INTO {nome}_conserto SELECT * FROM {nome}")
+                conexao.execute(f"DROP TABLE {nome}")
+                conexao.execute(f"ALTER TABLE {nome}_conserto RENAME TO {nome}")
+    finally:
         conexao.execute("PRAGMA foreign_keys = ON")
 
 
 def criar_tabelas(conexao: sqlite3.Connection) -> None:
     _separar_devolucao(conexao)
+    _consertar_referencias(conexao)
     conexao.executescript(TABELAS)
     # Versão 2 → 3: NF e OF na RNC (a tabela já existia sem elas).
     colunas = {linha[1] for linha in conexao.execute("PRAGMA table_info(rnc)")}

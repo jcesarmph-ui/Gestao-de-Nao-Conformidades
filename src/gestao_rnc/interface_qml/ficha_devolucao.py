@@ -212,8 +212,7 @@ class FichaDevolucao(QObject):
             valor = None
         self.valores[campo] = valor
         self.alterado = True
-        if campo == "cliente":
-            self.mudou.emit()
+        self.mudou.emit()
 
     @Slot(str, result="QVariantList")
     def sugestoes(self, texto: str) -> list[str]:
@@ -250,6 +249,9 @@ class FichaDevolucao(QObject):
                 devolucao = self.repo.salvar_devolucao(devolucao)
         except ErroDeValidacao as erro:
             self._mostrar_erros(erro.mensagens)
+            return False
+        except Exception as erro:  # noqa: BLE001 — qualquer falha vira mensagem na tela
+            self._mostrar_erros([f"Não salvou (erro inesperado): {erro}"])
             return False
         self.devolucao = devolucao
         self.pdfs = list(devolucao.pdfs)
