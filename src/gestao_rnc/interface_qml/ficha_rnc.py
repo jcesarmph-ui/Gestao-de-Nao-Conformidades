@@ -96,7 +96,8 @@ class FichaRnc(QObject):
         self.pode_editar = True
         self.alterado = False
         self.gravou = False
-        self.pdf_escolhido: Path | None = None
+        self.pdfs: list[str] = []          # já gravados
+        self.pdfs_novos: list[Path] = []   # escolhidos agora, copiados ao salvar
         self.confirmou_nome_novo = False
         self.nomes: list[str] = []
         self._erros: list[str] = []
@@ -113,7 +114,8 @@ class FichaRnc(QObject):
         self.pode_editar = pode_editar and not self.repo.modo_consulta
         self.numero = rnc.numero if rnc else self.repo.proximo_numero(agora.year)
         self.nomes = self.repo.nomes_usados()
-        self.pdf_escolhido = None
+        self.pdfs = self.repo.pdfs_da_rnc(rnc.id, rnc.pdf) if rnc else []
+        self.pdfs_novos = []
         self.confirmou_nome_novo = False
         self.alterado = self.gravou = False
         self._erros = []
@@ -213,17 +215,11 @@ class FichaRnc(QObject):
     def avisoCliente(self) -> str:  # noqa: N802
         return padronizacao.aviso_nome_novo(self.valores["cliente"], self.nomes)
 
-    @Property(str, notify=mudou)
-    def pdf(self) -> str:
-        if self.pdf_escolhido is not None:
-            return f"{self.pdf_escolhido.name} (vai para a rede ao salvar)"
-        if self.rnc and self.rnc.pdf:
-            return self.rnc.pdf
-        return "Nenhum PDF anexado"
-
-    @Property(bool, notify=mudou)
-    def temPdf(self) -> bool:  # noqa: N802
-        return bool(self.pdf_escolhido or (self.rnc and self.rnc.pdf))
+    @Property("QVariantList", notify=mudou)
+    def listaPdfs(self) -> list[dict]:  # noqa: N802
+        return ([{"nome": Path(c).name, "novo": False} for c in self.pdfs]
+                + [{"nome": f"{c.name} (vai para a rede ao salvar)", "novo": True}
+                   for c in self.pdfs_novos])
 
     @Property(str, notify=mudou)
     def botaoAcao(self) -> str:  # noqa: N802
@@ -318,21 +314,38 @@ class FichaRnc(QObject):
             except ErroDeValidacao as erro:
                 self._mostrar_erros(erro.mensagens)
                 return
-        arquivo, _ = QFileDialog.getOpenFileName(self.janela, "PDF digitalizado da RNC", "",
-                                                 "PDF (*.pdf)")
-        if arquivo:
-            self.pdf_escolhido = Path(arquivo)
+        arquivos, _ = QFileDialog.getOpenFileNames(self.janela, "PDFs digitalizados da RNC", "",
+                                                   "PDF (*.pdf)")
+        if arquivos:
+            self.pdfs_novos += [Path(a) for a in arquivos]
             self.alterado = True
             self.mudou.emit()
 
-    @Slot()
-    def abrirPdf(self) -> None:  # noqa: N802
-        caminho = self.pdf_escolhido or (Path(self.rnc.pdf) if self.rnc and self.rnc.pdf
-                                         else None)
+    def _caminho_pdf(self, indice: int) -> Path | None:
+        if 0 <= indice < len(self.pdfs):
+            return Path(self.pdfs[indice])
+        indice -= len(self.pdfs)
+        return self.pdfs_novos[indice] if 0 <= indice < len(self.pdfs_novos) else None
+
+    @Slot(int)
+    def abrirPdf(self, indice: int) -> None:  # noqa: N802
+        caminho = self._caminho_pdf(indice)
         if caminho is None or not caminho.is_file():
             self._mostrar_erros([f"PDF não encontrado: {caminho}"])
             return
         os.startfile(str(caminho))  # noqa: S606 — abre no leitor de PDF do Windows
+
+    @Slot(int)
+    def removerPdf(self, indice: int) -> None:  # noqa: N802
+        """Tira o PDF da ficha (o arquivo continua na pasta da rede)."""
+        if not self.pode_editar or self._caminho_pdf(indice) is None:
+            return
+        if indice < len(self.pdfs):
+            del self.pdfs[indice]
+        else:
+            del self.pdfs_novos[indice - len(self.pdfs)]
+        self.alterado = True
+        self.mudou.emit()
 
     def _gravar_se_preciso(self) -> bool:
         """Antes de abrir a devolução/ação: grava só se a RNC é nova ou tem mudança.
@@ -463,9 +476,12 @@ class FichaRnc(QObject):
                     return False
                 if resultado == conflito.VOLTAR:
                     return False
-            if self.pdf_escolhido is not None:
-                rnc.pdf = self.repo.copiar_pdf(self.pdf_escolhido, rnc.numero)
-                self.repo.alterar_rnc(rnc)
+            if rnc.id is not None and (self.pdfs_novos or self.pdfs != self.repo.pdfs_da_rnc(
+                    rnc.id, rnc.pdf)):
+                for arquivo in self.pdfs_novos:
+                    self.pdfs.append(self.repo.copiar_pdf(arquivo, rnc.numero, varios=True))
+                self.repo.gravar_pdfs_rnc(rnc.id, self.pdfs)
+                rnc.pdf = self.pdfs[0] if self.pdfs else None
         except ErroDeValidacao as erro:
             self._mostrar_erros(erro.mensagens)
             return False
@@ -474,7 +490,7 @@ class FichaRnc(QObject):
         if self.valores["numero"] != rnc.numero:
             self.valores["numero"] = rnc.numero
             self.carregou.emit()
-        self.pdf_escolhido = None
+        self.pdfs_novos = []
         self.alterado = False
         self.gravou = True
         self._erros = []

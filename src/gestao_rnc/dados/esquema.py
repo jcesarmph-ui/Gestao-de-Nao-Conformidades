@@ -134,6 +134,12 @@ CREATE TABLE IF NOT EXISTS devolucao_pdf (
     caminho TEXT NOT NULL,
     PRIMARY KEY (devolucao_id, ordem)
 );
+CREATE TABLE IF NOT EXISTS rnc_pdf (
+    rnc_id INTEGER NOT NULL REFERENCES rnc(id) ON DELETE CASCADE,
+    ordem INTEGER NOT NULL,
+    caminho TEXT NOT NULL,
+    PRIMARY KEY (rnc_id, ordem)
+);
 CREATE TABLE IF NOT EXISTS devolucao_lote (
     devolucao_id INTEGER NOT NULL REFERENCES devolucao(id) ON DELETE CASCADE,
     ordem INTEGER NOT NULL,

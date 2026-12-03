@@ -972,6 +972,25 @@ class Repositorio:
                 "INSERT OR REPLACE INTO metadados (chave, valor) VALUES ('pasta_pdfs', ?)",
                 (pasta,))
 
+    def pdfs_da_rnc(self, id_rnc: int | None, pdf_antigo: str | None = None) -> list[str]:
+        """Os PDFs ligados à RNC (a RNC de antes da 1.4.0 tinha um só, na coluna `pdf`)."""
+        if id_rnc is None:
+            return []
+        lista = [p["caminho"] for p in self._conexao.execute(
+            "SELECT caminho FROM rnc_pdf WHERE rnc_id = ? ORDER BY ordem", (id_rnc,))]
+        return lista or ([pdf_antigo] if pdf_antigo else [])
+
+    @_escrita
+    def gravar_pdfs_rnc(self, id_rnc: int, caminhos: list[str]) -> None:
+        """Troca a lista de PDFs da RNC (o primeiro também vai na coluna `pdf`)."""
+        with self._conexao:
+            self._conexao.execute("DELETE FROM rnc_pdf WHERE rnc_id = ?", (id_rnc,))
+            for ordem, caminho in enumerate(caminhos):
+                self._conexao.execute("INSERT INTO rnc_pdf VALUES (?, ?, ?)",
+                                      (id_rnc, ordem, caminho))
+            self._conexao.execute("UPDATE rnc SET pdf = ? WHERE id = ?",
+                                  (caminhos[0] if caminhos else None, id_rnc))
+
     def copiar_pdf(self, origem: Path, numero: str, prefixo: str = "RNC",
                    varios: bool = False) -> str:
         """Copia o PDF para `<pasta_pdfs>/<ano>/RNC_NNN-AA.pdf` (ou RRDM_…) e devolve o caminho

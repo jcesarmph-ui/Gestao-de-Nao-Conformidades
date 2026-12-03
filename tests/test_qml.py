@@ -433,3 +433,28 @@ def test_rrdm_lotes_pdfs_e_linhas_extras(app, repo, tmp_path):
     dev.removerPdf(0)
     assert dev.salvar() and len(repo.listar_devolucoes()[0].pdfs) == 1
     janela.close()
+
+
+def test_rnc_varios_pdfs_com_remocao(app, repo, tmp_path, monkeypatch):
+    monkeypatch.setattr("gestao_rnc.interface_qml.ficha_rnc.FichaRnc.pergunta_nome_novo",
+                        lambda self, nome: True)
+    repo.definir_pasta_pdfs(str(tmp_path / "pdfs"))
+    janela = JanelaQml(repo, tmp_path)
+    ficha = janela.ficha
+    ficha.abrir(None)
+    ficha.definir("cliente", "Cliente Alfa")
+    for nome in ("a.pdf", "b.pdf", "c.pdf"):
+        (tmp_path / nome).write_bytes(b"%PDF-1.4")
+        ficha.pdfs_novos.append(tmp_path / nome)
+    assert len(ficha.listaPdfs) == 3
+    ficha.removerPdf(1)                       # tira um antes de salvar
+    assert len(ficha.listaPdfs) == 2
+    assert ficha._gravar()
+    rnc = repo.listar_rncs()[0]
+    assert len(repo.pdfs_da_rnc(rnc.id)) == 2
+    ficha.abrir(rnc)
+    assert len(ficha.listaPdfs) == 2
+    ficha.removerPdf(0)
+    assert ficha._gravar()
+    assert len(repo.pdfs_da_rnc(rnc.id)) == 1
+    janela.close()

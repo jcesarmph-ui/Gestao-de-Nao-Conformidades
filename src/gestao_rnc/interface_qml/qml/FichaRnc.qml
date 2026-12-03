@@ -229,15 +229,30 @@ Flickable {
                            color: cor.avisoTexto; font.pixelSize: 14; wrapMode: Text.Wrap
                            Layout.fillWidth: true }
                 }
-                Rotulo { text: "PDF digitalizado" }
-                RowLayout {
+                Rotulo { text: "PDFs digitalizados"; Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                         Layout.topMargin: 11 }
+                ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 10
-                    Text { text: ficha.pdf; color: cor.dica; font.pixelSize: 15
-                           font.italic: true; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                    spacing: 8
+                    Repeater {
+                        model: ficha.listaPdfs
+                        delegate: RowLayout {
+                            required property int index
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 10
+                            Text { text: modelData.nome; color: cor.texto; font.pixelSize: 15
+                                   elide: Text.ElideMiddle; Layout.fillWidth: true
+                                   Layout.preferredWidth: 1; Layout.minimumWidth: 0 }
+                            Botao { texto: "Abrir PDF"; onClicado: ficha.abrirPdf(index) }
+                            Botao { visible: ficha.podeEditar; texto: "Remover"; icone: "delete"
+                                    onClicado: ficha.removerPdf(index) }
+                        }
+                    }
+                    Text { visible: ficha.listaPdfs.length === 0; text: "Nenhum PDF anexado"
+                           color: cor.dica; font.italic: true; font.pixelSize: 15 }
                     Botao { visible: ficha.podeEditar; texto: "Anexar PDF"; icone: "add"
                             onClicado: ficha.escolherPdf() }
-                    Botao { visible: ficha.temPdf; texto: "Abrir PDF"; onClicado: ficha.abrirPdf() }
                 }
             }
         }
