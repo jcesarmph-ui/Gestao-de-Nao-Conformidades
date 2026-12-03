@@ -13,7 +13,7 @@ A versão do esquema fica em `metadados`.
 import sqlite3
 from pathlib import Path
 
-VERSAO_ESQUEMA = 8
+VERSAO_ESQUEMA = 9
 
 TABELAS_INICIO = """
 CREATE TABLE IF NOT EXISTS metadados (
@@ -125,6 +125,19 @@ CREATE TABLE IF NOT EXISTS devolucao_pesagem (
     vol_of TEXT,
     bruto_kg REAL,
     tara_kg REAL,
+    PRIMARY KEY (devolucao_id, ordem)
+);
+-- Versão 9: vários PDFs e lotes novos criados por devolução (RRDM).
+CREATE TABLE IF NOT EXISTS devolucao_pdf (
+    devolucao_id INTEGER NOT NULL REFERENCES devolucao(id) ON DELETE CASCADE,
+    ordem INTEGER NOT NULL,
+    caminho TEXT NOT NULL,
+    PRIMARY KEY (devolucao_id, ordem)
+);
+CREATE TABLE IF NOT EXISTS devolucao_lote (
+    devolucao_id INTEGER NOT NULL REFERENCES devolucao(id) ON DELETE CASCADE,
+    ordem INTEGER NOT NULL,
+    lote TEXT NOT NULL,
     PRIMARY KEY (devolucao_id, ordem)
 );
 -- Ação corretiva no método 8D (base: RQ22). Exclusão lógica como a RNC (vai para a Lixeira).
@@ -275,7 +288,7 @@ def criar_tabelas(conexao: sqlite3.Connection) -> None:
                 "analise_data", "disposicao_descricao", "orientacao_retrabalho",
                 "orientacao_responsavel", "orientacao_data", "aprov_seguida",
                 "aprov_nova_rncp", "aprov_produto", "aprov_responsavel", "aprov_data"),
-        "devolucao": ("motivo_tipo",),
+        "devolucao": ("motivo_tipo", "acoes_obs"),
     }
     for tabela, colunas_novas in novas.items():
         existentes = {linha[1] for linha in conexao.execute(f"PRAGMA table_info({tabela})")}

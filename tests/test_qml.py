@@ -161,12 +161,11 @@ def test_devolucao_qml_registro_proprio(app, repo, tmp_path, monkeypatch):
     dev.definir("cliente", "Cliente Alfa")
     dev.definir("motivo", "SUP-01")
     dev.definir("lote", "MG-20123")
-    dev.definir("quantidade", "1.000")
     dev.definir("p0_bruto", "700")
     dev.definir("p0_tara", "50")
     dev.definir("p1_bruto", "300")
     assert dev.liquidos[:2] == ["650", "300"] and dev.soma == "950 kg"
-    assert "diferente da quantidade" in dev.avisos
+    assert dev.totalBruto == "1.000 kg"
     dev.definir("p1_tara", "abc")
     assert not dev.salvar() and "tara só com números" in dev.erros
     dev.definir("p1_tara", "")
@@ -400,4 +399,37 @@ def test_indicadores_rrdm_e_lixeira_com_devolucao(app, repo, tmp_path):
     assert [li["nomeTipo"] for li in linhas] == ["Devolução (RRDM)"]
     janela.pagina_lixeira.restaurar(linhas[0])
     assert len(repo.listar_devolucoes()) == 3
+    janela.close()
+
+
+def test_rrdm_lotes_pdfs_e_linhas_extras(app, repo, tmp_path):
+    pasta = tmp_path / "pdfs"
+    repo.definir_pasta_pdfs(str(pasta))
+    janela = JanelaQml(repo, tmp_path)
+    janela.ponte.abrirPagina(2)
+    janela.pagina_devolucoes.lista.abrir(0)
+    dev = janela.devolucao
+    assert dev.linhas == 4 and dev.lotes == 1
+    dev.maisUmaLinha()
+    dev.maisUmaLinha()
+    dev.maisUmLote()
+    assert dev.linhas == 6 and dev.lotes == 2
+    dev.definir("p5_bruto", "200")                 # linha além das 4 iniciais
+    dev.definir("acoes_obs", "Material refeito")
+    dev.definir("lote_novo0", "MG-20456")
+    dev.definir("lote_novo1", "MG-20457")
+    for nome in ("a.pdf", "b.pdf"):
+        (tmp_path / nome).write_bytes(b"%PDF-1.4")
+        dev.pdfs_novos.append(tmp_path / nome)
+    assert dev.salvar()                            # salva com quase tudo em branco
+    gravada = repo.listar_devolucoes()[0]
+    assert gravada.lotes_criados == ["MG-20456", "MG-20457"]
+    assert gravada.acoes_obs == "Material refeito"
+    assert len(gravada.pdfs) == 2 and gravada.pdfs[0] != gravada.pdfs[1]
+    assert gravada.quantidade_kg == 200 and len(gravada.pesagens) == 1
+    janela.devolucao.abrir(repo.listar_devolucoes()[0])   # reabre e remove um PDF
+    dev = janela.devolucao
+    assert dev.linhas == 4 and len(dev.listaPdfs) == 2
+    dev.removerPdf(0)
+    assert dev.salvar() and len(repo.listar_devolucoes()[0].pdfs) == 1
     janela.close()

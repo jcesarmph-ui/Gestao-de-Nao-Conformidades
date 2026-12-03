@@ -65,6 +65,7 @@ Flickable {
             spacing: 16
             Cartao {
                 titulo: "Identificação"
+                numero: 1
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
@@ -96,6 +97,7 @@ Flickable {
             }
             Cartao {
                 titulo: "Material"
+                numero: 2
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
@@ -126,6 +128,7 @@ Flickable {
             spacing: 16
             Cartao {
                 titulo: "Problema"
+                numero: 3
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
@@ -158,6 +161,7 @@ Flickable {
             }
             Cartao {
                 titulo: "Decisão"
+                numero: 4
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
@@ -189,6 +193,7 @@ Flickable {
             spacing: 16
             Cartao {
                 titulo: "Aprovação após retrabalho"
+                numero: 5
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
@@ -205,6 +210,7 @@ Flickable {
             }
             Cartao {
                 titulo: "Ação corretiva e PDF"
+                numero: 6
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1

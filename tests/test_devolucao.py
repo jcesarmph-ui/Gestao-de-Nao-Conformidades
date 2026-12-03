@@ -13,6 +13,7 @@ from gestao_rnc.regras.devolucao import (
     conferir,
     numero_por_extenso,
     soma_liquido,
+    total_bruto,
 )
 from gestao_rnc.regras.rnc import Rnc
 
@@ -39,12 +40,11 @@ def test_liquido_e_soma():
     assert numero_por_extenso("003/26") == "RRDM 003/26"
 
 
-def test_soma_diferente_e_so_aviso():
-    devolucao = _dev(quantidade_kg=1500, pesagens=[Pesagem(bruto_kg=1000, tara_kg=40)])
-    assert conferir(devolucao) == []
-    assert "960" in avisos(devolucao)[0] and "1.500" in avisos(devolucao)[0]
-    devolucao.quantidade_kg = 960
-    assert all("960" not in aviso for aviso in avisos(devolucao))   # soma bate
+def test_totais_da_pesagem_e_sem_limite_de_linhas():
+    pesagens = [Pesagem(bruto_kg=1000, tara_kg=40)] + [Pesagem(bruto_kg=100)] * 9
+    devolucao = _dev(pesagens=pesagens)
+    assert conferir(devolucao) == []           # mais de 4 linhas é permitido
+    assert total_bruto(pesagens) == 1900 and soma_liquido(pesagens) == 1860
 
 
 def test_pesos_impossiveis_sao_erro():
@@ -54,8 +54,7 @@ def test_pesos_impossiveis_sao_erro():
                      "Linha 1 da pesagem: a tara passa do peso bruto.",
                      "Linha 2 da pesagem: falta o peso bruto.",
                      "Linha 3 da pesagem: peso negativo."]
-    cheia = _dev(pesagens=[Pesagem(bruto_kg=1)] * 5)
-    assert "No máximo 4 linhas de notas e pesagem." in conferir(cheia)
+    assert conferir(_dev(pesagens=[Pesagem(bruto_kg=1)] * 5)) == []   # sem limite de linhas
 
 
 def test_pode_salvar_em_branco_e_faltando_vira_aviso():

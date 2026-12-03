@@ -527,7 +527,7 @@ class Repositorio:
                    "analise_data", "disposicao_diretoria", "disposicao_responsavel",
                    "disposicao_data", "fat_entrada_nf", "fat_novos_lotes", "fat_estorno",
                    "fat_sefaz", "faturamento_responsavel", "faturamento_data",
-                   "comentarios_financeiro")
+                   "comentarios_financeiro", "acoes_obs")
 
     @staticmethod
     def _valores_dev(d: Devolucao) -> tuple:
@@ -541,7 +541,7 @@ class Repositorio:
                 d.disposicao_diretoria.strip(), d.disposicao_responsavel.strip(),
                 dia(d.disposicao_data), int(d.fat_entrada_nf), int(d.fat_novos_lotes),
                 int(d.fat_estorno), int(d.fat_sefaz), d.faturamento_responsavel.strip(),
-                dia(d.faturamento_data), d.comentarios_financeiro.strip())
+                dia(d.faturamento_data), d.comentarios_financeiro.strip(), d.acoes_obs.strip())
 
     def _devolucao(self, linha: sqlite3.Row) -> Devolucao:
         def dia(valor):
@@ -553,7 +553,16 @@ class Repositorio:
                     for p in self._conexao.execute(
                         "SELECT * FROM devolucao_pesagem WHERE devolucao_id = ? ORDER BY ordem",
                         (linha["id"],))]
+        pdfs = [p["caminho"] for p in self._conexao.execute(
+            "SELECT caminho FROM devolucao_pdf WHERE devolucao_id = ? ORDER BY ordem",
+            (linha["id"],))]
+        if not pdfs and linha["pdf"]:          # devolução de antes da versão 9
+            pdfs = [linha["pdf"]]
+        lotes = [p["lote"] for p in self._conexao.execute(
+            "SELECT lote FROM devolucao_lote WHERE devolucao_id = ? ORDER BY ordem",
+            (linha["id"],))]
         return _versao_da_linha(Devolucao(
+            pdfs=pdfs, lotes_criados=lotes, acoes_obs=linha["acoes_obs"] or "",
             numero=linha["numero"], cliente=linha["cliente"] or "", operacao=linha["operacao"],
             produto=linha["produto"] or "", lote=linha["lote"] or "", motivo=linha["motivo"],
             origem=linha["origem"], motivo_tipo=linha["motivo_tipo"],
@@ -647,6 +656,13 @@ class Repositorio:
                     "INSERT INTO devolucao_pesagem VALUES (?, ?, ?, ?, ?, ?)",
                     (devolucao.id, ordem, linha.nf_mg.strip(), linha.vol_of.strip(),
                      linha.bruto_kg, linha.tara_kg))
+            for tabela, itens in (("devolucao_pdf", devolucao.pdfs),
+                                  ("devolucao_lote", devolucao.lotes_criados)):
+                self._conexao.execute(f"DELETE FROM {tabela} WHERE devolucao_id = ?",
+                                      (devolucao.id,))
+                for ordem, item in enumerate(i for i in itens if i and i.strip()):
+                    self._conexao.execute(f"INSERT INTO {tabela} VALUES (?, ?, ?)",
+                                          (devolucao.id, ordem, item.strip()))
         return devolucao
 
     @_escrita
@@ -956,7 +972,8 @@ class Repositorio:
                 "INSERT OR REPLACE INTO metadados (chave, valor) VALUES ('pasta_pdfs', ?)",
                 (pasta,))
 
-    def copiar_pdf(self, origem: Path, numero: str, prefixo: str = "RNC") -> str:
+    def copiar_pdf(self, origem: Path, numero: str, prefixo: str = "RNC",
+                   varios: bool = False) -> str:
         """Copia o PDF para `<pasta_pdfs>/<ano>/RNC_NNN-AA.pdf` (ou RRDM_…) e devolve o caminho
         novo (a ficha guarda o caminho ao salvar). Sem pasta ou sem arquivo = erro."""
         pasta = self.pasta_pdfs()
@@ -967,7 +984,13 @@ class Repositorio:
             raise ErroDeValidacao([f"Arquivo não encontrado: {origem}"])
         partes = separar(numero)
         ano = f"20{partes[1]:02d}" if partes else "sem_ano"
-        destino = Path(pasta) / ano / f"{prefixo}_{numero.replace('/', '-')}.pdf"
+        base = f"{prefixo}_{numero.replace('/', '-')}"
+        destino = Path(pasta) / ano / f"{base}.pdf"
+        if varios:   # mais de um PDF na mesma ficha: _2, _3… (nunca por cima de outro)
+            contador = 1
+            while destino.exists() and origem.resolve() != destino.resolve():
+                contador += 1
+                destino = Path(pasta) / ano / f"{base}_{contador}.pdf"
         destino.parent.mkdir(parents=True, exist_ok=True)
         if origem.resolve() != destino.resolve():
             shutil.copy2(origem, destino)

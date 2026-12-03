@@ -15,13 +15,12 @@ from dataclasses import dataclass, field
 
 from gestao_rnc.regras.codigos import DEFEITOS, MOTIVOS_RRDM, ORIGENS
 from gestao_rnc.regras.numeracao import separar
-from gestao_rnc.regras.rnc import kg_para_tela
 
 PREFIXO = "RRDM"
 # Sem número inicial fixo: começa em 001 e quem lança digita o número da folha (o programa
 # continua dali). Pode ser trocado pelo metadado `numero_inicial_rrdm`.
 NUMERO_INICIAL = None
-LINHAS_PESAGEM = 4
+LINHAS_PESAGEM = 4   # linhas na tela ao abrir; o "+" acrescenta mais (sem limite)
 FATURAMENTO = [
     ("fat_entrada_nf", "Lançamento da entrada da NF no sistema"),
     ("fat_novos_lotes", "Lançamento dos novos lotes no sistema"),
@@ -62,7 +61,10 @@ class Devolucao:
     origem: str | None = None
     motivo_tipo: str | None = None   # "Qualidade" ou "Venda" (por que o material voltou)
     descricao: str = ""
-    pdf: str | None = None
+    pdf: str | None = None        # o primeiro PDF (compatível com o que já existia)
+    pdfs: list[str] = field(default_factory=list)
+    acoes_obs: str = ""
+    lotes_criados: list[str] = field(default_factory=list)
     nf_cliente: str = ""
     quantidade_kg: float | None = None
     recebida_em: datetime.date | None = None
@@ -108,6 +110,11 @@ def numero_por_extenso(numero: str) -> str:
     return f"{PREFIXO} {numero}" if numero else ""
 
 
+def total_bruto(pesagens: list[Pesagem]) -> float | None:
+    valores = [p.bruto_kg for p in pesagens if p.bruto_kg is not None]
+    return sum(valores) if valores else None
+
+
 def soma_liquido(pesagens: list[Pesagem]) -> float | None:
     valores = [p.liquido_kg for p in pesagens if p.liquido_kg is not None]
     return sum(valores) if valores else None
@@ -127,8 +134,6 @@ def conferir(devolucao: Devolucao) -> list[str]:
         erros.append("Origem desconhecida.")
     if devolucao.quantidade_kg is not None and devolucao.quantidade_kg < 0:
         erros.append("Quantidade não pode ser negativa.")
-    if len(devolucao.pesagens) > LINHAS_PESAGEM:
-        erros.append(f"No máximo {LINHAS_PESAGEM} linhas de notas e pesagem.")
     for numero, linha in enumerate(devolucao.pesagens, 1):
         if (linha.bruto_kg or 0) < 0 or (linha.tara_kg or 0) < 0:
             erros.append(f"Linha {numero} da pesagem: peso negativo.")
@@ -143,15 +148,9 @@ def conferir(devolucao: Devolucao) -> list[str]:
 def avisos(devolucao: Devolucao) -> list[str]:
     """Avisos (amarelo): não impedem salvar."""
     lista = []
-    soma = soma_liquido(devolucao.pesagens)
-    if soma is not None and devolucao.quantidade_kg is not None \
-            and abs(soma - devolucao.quantidade_kg) > 0.0005:
-        lista.append(f"A soma do peso líquido ({kg_para_tela(soma)} kg) é diferente da "
-                     f"quantidade ({kg_para_tela(devolucao.quantidade_kg)} kg).")
     faltam = [nome for nome, valor in (("cliente", devolucao.cliente.strip()),
                                        ("motivo", devolucao.motivo),
-                                       ("tipo do motivo", devolucao.motivo_tipo),
-                                       ("quantidade", devolucao.quantidade_kg)) if not valor]
+                                       ("tipo do motivo", devolucao.motivo_tipo)) if not valor]
     if faltam:
         lista.append(f"Falta preencher: {', '.join(faltam)} "
                      "(dá para salvar assim e completar depois).")

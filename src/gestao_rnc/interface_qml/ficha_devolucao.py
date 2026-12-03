@@ -1,6 +1,6 @@
 """Ficha da devolução (RRDM, ex-RQ66) em QML: página própria, sem precisar de RNC (1.2.0).
 
-Tudo opcional, menos a data do recebimento e o cliente; número impossível é erro (vermelho);
+Tudo opcional (pedido de 2026-12-03: cada caso é um caso); número impossível é erro (vermelho);
 soma do líquido diferente da quantidade é aviso amarelo; o líquido de cada linha da pesagem é
 calculado (bruto − tara). O número da RRDM é editável (o programa sugere o próximo).
 
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
 from gestao_rnc.interface_qml import conflito
 from gestao_rnc.regras import padronizacao
-from gestao_rnc.regras.codigos import DEFEITOS, OPERACOES, ORIGENS, defeito_por_extenso
+from gestao_rnc.regras.codigos import DEFEITOS, OPERACOES, defeito_por_extenso
 from gestao_rnc.regras.devolucao import (
     FATURAMENTO,
     LINHAS_PESAGEM,
@@ -28,6 +28,7 @@ from gestao_rnc.regras.devolucao import (
     avisos,
     conferir,
     soma_liquido,
+    total_bruto,
 )
 from gestao_rnc.regras.numeracao import formatar, separar
 from gestao_rnc.regras.rnc import kg_do_texto, kg_para_tela
@@ -56,7 +57,10 @@ class FichaDevolucao(QObject):
         self.devolucao: Devolucao | None = None
         self.sugerido = ""
         self.nomes: list[str] = []
-        self.pdf_escolhido: Path | None = None
+        self.pdfs: list[str] = []          # já gravados (caminho)
+        self.pdfs_novos: list[Path] = []   # escolhidos agora, copiados ao salvar
+        self.n_linhas = LINHAS_PESAGEM
+        self.n_lotes = 1
         self.confirmou_nome_novo = False
         self.gravou = False
         self.valores: dict = {}
@@ -74,15 +78,16 @@ class FichaDevolucao(QObject):
         self.devolucao = d
         self.sugerido = d.numero
         self.nomes = self.repo.nomes_usados()
-        self.pdf_escolhido = None
+        self.pdfs = list(d.pdfs)
+        self.pdfs_novos = []
         self.confirmou_nome_novo = False
         self.gravou = self.alterado = False
         self._erros = []
         self.valores = {
             "numero": d.numero, "cliente": d.cliente, "operacao": d.operacao,
-            "produto": d.produto, "lote": d.lote, "motivo": d.motivo, "origem": d.origem,
+            "produto": d.produto, "lote": d.lote, "motivo": d.motivo,
             "motivo_tipo": d.motivo_tipo, "descricao": d.descricao,
-            "nf": d.nf_cliente, "quantidade": kg_para_tela(d.quantidade_kg),
+            "nf": d.nf_cliente, "acoes_obs": d.acoes_obs,
             "recebida": _data_para_tela(d.recebida_em), "autorizado": d.autorizado_por,
             "motorista": d.motorista, "analise": d.analise,
             "analise_resp": d.analise_responsavel, "analise_data": _data_para_tela(d.analise_data),
@@ -93,7 +98,11 @@ class FichaDevolucao(QObject):
             "financeiro": d.comentarios_financeiro,
             **{chave: getattr(d, chave) for chave, _t in FATURAMENTO},
         }
-        for linha in range(LINHAS_PESAGEM):
+        self.n_linhas = max(LINHAS_PESAGEM, len(d.pesagens))
+        self.n_lotes = max(1, len(d.lotes_criados))
+        for i in range(self.n_lotes):
+            self.valores[f"lote_novo{i}"] = d.lotes_criados[i] if i < len(d.lotes_criados) else ""
+        for linha in range(self.n_linhas):
             p = d.pesagens[linha] if linha < len(d.pesagens) else Pesagem()
             self.valores.update({f"p{linha}_nf": p.nf_mg, f"p{linha}_vol": p.vol_of,
                                  f"p{linha}_bruto": kg_para_tela(p.bruto_kg),
@@ -119,7 +128,7 @@ class FichaDevolucao(QObject):
     def opcoes(self) -> dict:
         def lista(valores):
             return [{"valor": v, "texto": v} for v in valores]
-        return {"operacao": lista(OPERACOES), "origem": lista(ORIGENS),
+        return {"operacao": lista(OPERACOES),
                 "motivo": [{"valor": c, "texto": defeito_por_extenso(c)} for c, _n in DEFEITOS]}
 
     @Property("QVariantMap", constant=True)
@@ -140,17 +149,31 @@ class FichaDevolucao(QObject):
     def avisoCliente(self) -> str:  # noqa: N802
         return padronizacao.aviso_nome_novo(self.valores.get("cliente", ""), self.nomes)
 
-    @Property(str, notify=mudou)
-    def pdf(self) -> str:
-        if self.pdf_escolhido is not None:
-            return f"{self.pdf_escolhido.name} (vai para a rede ao salvar)"
-        if self.devolucao and self.devolucao.pdf:
-            return self.devolucao.pdf
-        return "Nenhum PDF anexado"
+    @Property("QVariantList", notify=mudou)
+    def listaPdfs(self) -> list[dict]:  # noqa: N802
+        return ([{"nome": Path(c).name, "novo": False} for c in self.pdfs]
+                + [{"nome": f"{c.name} (vai para a rede ao salvar)", "novo": True}
+                   for c in self.pdfs_novos])
 
-    @Property(bool, notify=mudou)
-    def temPdf(self) -> bool:  # noqa: N802
-        return bool(self.pdf_escolhido or (self.devolucao and self.devolucao.pdf))
+    @Property(int, notify=mudou)
+    def linhas(self) -> int:
+        return self.n_linhas
+
+    @Property(int, notify=mudou)
+    def lotes(self) -> int:
+        return self.n_lotes
+
+    @Slot()
+    def maisUmaLinha(self) -> None:  # noqa: N802
+        if self.pode_editar:
+            self.n_linhas += 1
+            self.mudou.emit()
+
+    @Slot()
+    def maisUmLote(self) -> None:  # noqa: N802
+        if self.pode_editar:
+            self.n_lotes += 1
+            self.mudou.emit()
 
     @Property(str, notify=mudou)
     def lancado(self) -> str:
@@ -160,6 +183,11 @@ class FichaDevolucao(QObject):
     def liquidos(self) -> list[str]:
         pesagens, _ = self.pesagens()
         return [kg_para_tela(p.liquido_kg) for p in pesagens]
+
+    @Property(str, notify=mudou)
+    def totalBruto(self) -> str:  # noqa: N802
+        total = total_bruto(self.pesagens()[0])
+        return f"{kg_para_tela(total)} kg" if total is not None else "—"
 
     @Property(str, notify=mudou)
     def soma(self) -> str:
@@ -182,7 +210,7 @@ class FichaDevolucao(QObject):
     def definir(self, campo: str, valor) -> None:
         if not self.pode_editar or self.valores.get(campo) == valor:
             return
-        if campo in ("operacao", "motivo", "origem", "motivo_tipo") and valor == "":
+        if campo in ("operacao", "motivo", "motivo_tipo") and valor == "":
             valor = None
         self.valores[campo] = valor
         self.alterado = True
@@ -221,14 +249,18 @@ class FichaDevolucao(QObject):
             if resultado == conflito.VOLTAR:
                 return False
             devolucao = resultado
-            if self.pdf_escolhido is not None:
-                devolucao.pdf = self.repo.copiar_pdf(self.pdf_escolhido, devolucao.numero, "RRDM")
+            if self.pdfs_novos:
+                for arquivo in self.pdfs_novos:
+                    devolucao.pdfs.append(self.repo.copiar_pdf(
+                        arquivo, devolucao.numero, "RRDM", varios=True))
+                devolucao.pdf = devolucao.pdfs[0]
                 devolucao = self.repo.salvar_devolucao(devolucao)
         except ErroDeValidacao as erro:
             self._mostrar_erros(erro.mensagens)
             return False
         self.devolucao = devolucao
-        self.pdf_escolhido = None
+        self.pdfs = list(devolucao.pdfs)
+        self.pdfs_novos = []
         self.alterado = False
         self.gravou = True
         self.terminou.emit(True)
@@ -276,21 +308,38 @@ class FichaDevolucao(QObject):
             except ErroDeValidacao as erro:
                 self._mostrar_erros(erro.mensagens)
                 return
-        arquivo, _ = QFileDialog.getOpenFileName(self.janela, "PDF digitalizado da RRDM", "",
-                                                 "PDF (*.pdf)")
-        if arquivo:
-            self.pdf_escolhido = Path(arquivo)
+        arquivos, _ = QFileDialog.getOpenFileNames(self.janela, "PDFs digitalizados da RRDM", "",
+                                                   "PDF (*.pdf)")
+        if arquivos:
+            self.pdfs_novos += [Path(a) for a in arquivos]
             self.alterado = True
             self.mudou.emit()
 
-    @Slot()
-    def abrirPdf(self) -> None:  # noqa: N802
-        d = self.devolucao
-        caminho = self.pdf_escolhido or (Path(d.pdf) if d and d.pdf else None)
+    def _caminho_pdf(self, indice: int) -> Path | None:
+        if 0 <= indice < len(self.pdfs):
+            return Path(self.pdfs[indice])
+        indice -= len(self.pdfs)
+        return self.pdfs_novos[indice] if 0 <= indice < len(self.pdfs_novos) else None
+
+    @Slot(int)
+    def abrirPdf(self, indice: int) -> None:  # noqa: N802
+        caminho = self._caminho_pdf(indice)
         if caminho is None or not caminho.is_file():
             self._mostrar_erros([f"PDF não encontrado: {caminho}"])
             return
         os.startfile(str(caminho))  # noqa: S606 — abre no leitor de PDF do Windows
+
+    @Slot(int)
+    def removerPdf(self, indice: int) -> None:  # noqa: N802
+        """Tira o PDF da ficha (o arquivo continua na pasta da rede; só deixa de estar ligado)."""
+        if not self.pode_editar or self._caminho_pdf(indice) is None:
+            return
+        if indice < len(self.pdfs):
+            del self.pdfs[indice]
+        else:
+            del self.pdfs_novos[indice - len(self.pdfs)]
+        self.alterado = True
+        self.mudou.emit()
 
     def _mostrar_erros(self, erros: list[str]) -> None:
         self._erros = erros
@@ -313,7 +362,7 @@ class FichaDevolucao(QObject):
 
     def pesagens(self) -> tuple[list[Pesagem], list[str]]:
         v, linhas, erros = self.valores, [], []
-        for linha in range(LINHAS_PESAGEM):
+        for linha in range(self.n_linhas):
             pesos = []
             for chave, nome in (("bruto", "peso bruto"), ("tara", "tara")):
                 try:
@@ -327,13 +376,6 @@ class FichaDevolucao(QObject):
 
     def ler(self) -> tuple[Devolucao, list[str]]:
         v, erros = self.valores, []
-
-        def kg(chave, nome):
-            try:
-                return kg_do_texto(v[chave])
-            except ValueError:
-                erros.append(f"{nome}: digite só números (ex.: 1.500 ou 1.500,5).")
-                return None
 
         def dia(chave, nome):
             try:
@@ -352,10 +394,12 @@ class FichaDevolucao(QObject):
                          "Lixeira).")
         devolucao = Devolucao(
             numero=numero, cliente=v["cliente"], operacao=v["operacao"], produto=v["produto"],
-            lote=v["lote"], motivo=v["motivo"], origem=v["origem"], motivo_tipo=v["motivo_tipo"],
+            lote=v["lote"], motivo=v["motivo"], origem=base.origem, motivo_tipo=v["motivo_tipo"],
             descricao=v["descricao"],
-            pdf=base.pdf, rnc_id=base.rnc_id, nf_cliente=v["nf"],
-            quantidade_kg=kg("quantidade", "Quantidade"),
+            pdf=base.pdf, pdfs=list(self.pdfs), rnc_id=base.rnc_id, nf_cliente=v["nf"],
+            acoes_obs=v["acoes_obs"],
+            lotes_criados=[v.get(f"lote_novo{i}", "") for i in range(self.n_lotes)
+                           if v.get(f"lote_novo{i}", "").strip()],
             recebida_em=dia("recebida", "Recebida em"),
             autorizado_por=v["autorizado"], motorista=v["motorista"],
             pesagens=[p for p in pesagens if not p.vazia()],
@@ -368,4 +412,5 @@ class FichaDevolucao(QObject):
             comentarios_financeiro=v["financeiro"],
             lancado_por=base.lancado_por, criado_em=base.criado_em, id=base.id, versao=base.versao,
             **{chave: bool(v[chave]) for chave, _t in FATURAMENTO})
+        devolucao.quantidade_kg = soma_liquido(devolucao.pesagens)   # a pesagem é a quantidade
         return devolucao, erros
