@@ -31,6 +31,7 @@ from gestao_rnc.regras.codigos import (
     ORIGENS,
     defeito_por_extenso,
 )
+from gestao_rnc.regras.datas import data_do_texto
 from gestao_rnc.regras.numeracao import formatar, separar
 from gestao_rnc.regras.prazos import prazo_avaliacao
 from gestao_rnc.regras.rnc import (
@@ -72,8 +73,7 @@ def _dia_para_tela(dia: datetime.date | None) -> str:
 
 def _dia_do_texto(texto: str) -> datetime.date | None:
     """dd/mm/aaaa → data; vazio → None; inválido → ValueError."""
-    texto = (texto or "").strip()
-    return datetime.datetime.strptime(texto, "%d/%m/%Y").date() if texto else None
+    return data_do_texto(texto)
 
 
 def _opcoes(valores: list[str]) -> list[dict]:
@@ -98,7 +98,6 @@ class FichaRnc(QObject):
         self.gravou = False
         self.pdfs: list[str] = []          # já gravados
         self.pdfs_novos: list[Path] = []   # escolhidos agora, copiados ao salvar
-        self.confirmou_nome_novo = False
         self.nomes: list[str] = []
         self._erros: list[str] = []
         self.ultima_acao = self.ultimas_licoes = None
@@ -116,7 +115,6 @@ class FichaRnc(QObject):
         self.nomes = self.repo.nomes_usados()
         self.pdfs = self.repo.pdfs_da_rnc(rnc.id, rnc.pdf) if rnc else []
         self.pdfs_novos = []
-        self.confirmou_nome_novo = False
         self.alterado = self.gravou = False
         self._erros = []
         r = rnc
@@ -256,8 +254,7 @@ class FichaRnc(QObject):
         if campo == "numero":
             self.numero = valor.strip()
         if campo == "cliente":
-            self.confirmou_nome_novo = False
-        self.mudou.emit()
+            self.mudou.emit()
 
     @Slot(str, result="QVariantList")
     def sugestoes(self, texto: str) -> list[str]:
@@ -437,19 +434,6 @@ class FichaRnc(QObject):
         self._erros = erros
         self.mudou.emit()
 
-    def pergunta_nome_novo(self, nome: str) -> bool:
-        """Nome que nenhuma RNC usa: "Criar novo" ou "Voltar e escolher da lista"."""
-        lista = padronizacao.parecidos(nome, self.nomes)
-        texto = f"\"{nome}\" ainda não foi usado em nenhuma RNC."
-        if lista:
-            texto += f"\n\nParecidos: {', '.join(lista)}"
-        caixa = QMessageBox(QMessageBox.Question, "Cliente / fornecedor novo", texto,
-                            parent=self.janela)
-        criar = caixa.addButton("Criar novo", QMessageBox.AcceptRole)
-        caixa.addButton("Voltar e escolher da lista", QMessageBox.RejectRole)
-        caixa.exec()
-        return caixa.clickedButton() is criar
-
     def _gravar(self) -> bool:
         """Grava sem sair da ficha (Salvar volta à lista; devolução/ação continuam nela)."""
         if not self.pode_editar:
@@ -459,10 +443,6 @@ class FichaRnc(QObject):
         if erros:
             self._mostrar_erros(erros)
             return False
-        if padronizacao.nome_novo(rnc.cliente, self.nomes) and not self.confirmou_nome_novo:
-            if not self.pergunta_nome_novo(rnc.cliente.strip()):
-                return False
-            self.confirmou_nome_novo = True
         try:
             if rnc.id is None:
                 rnc = self.repo.incluir_rnc(

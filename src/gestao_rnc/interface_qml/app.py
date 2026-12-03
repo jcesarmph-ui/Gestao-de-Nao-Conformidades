@@ -137,10 +137,18 @@ class JanelaQml(JanelaPrincipal):
         except ErroDeValidacao:   # banco ocupado: tenta de novo daqui a 30 s
             pass
 
+    def _aviso_da_ficha(self, texto: str, certo: bool) -> None:
+        """Aviso flutuante (o mesmo do "Salvo" de sempre): verde deu certo, vermelho não."""
+        if certo:
+            self.mostrar_salvo()
+        else:
+            self.mostrar_aviso("✖ " + texto, CORES["fora"], CORES["erro"])
+
     def _ponte(self) -> Ponte:
         if not hasattr(self, "ponte"):
             self.ponte = Ponte(self.repo, self.pasta_dados, tema_atual())
             self.ponte.pediuPagina.connect(self.abrir_pagina)
+            self.ponte.avisou.connect(self._aviso_da_ficha)
         return self.ponte
 
     def _quadro_qml(self, arquivo: str, extras: dict | None = None) -> QQuickWidget:

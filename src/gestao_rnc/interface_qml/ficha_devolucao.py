@@ -20,6 +20,7 @@ from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
 from gestao_rnc.interface_qml import conflito
 from gestao_rnc.regras import padronizacao
 from gestao_rnc.regras.codigos import DEFEITOS, OPERACOES, defeito_por_extenso
+from gestao_rnc.regras.datas import data_do_texto
 from gestao_rnc.regras.devolucao import (
     FATURAMENTO,
     LINHAS_PESAGEM,
@@ -40,8 +41,7 @@ def _data_para_tela(dia: datetime.date | None) -> str:
 
 def _data_do_texto(texto: str) -> datetime.date | None:
     """dd/mm/aaaa → data; vazio → None; inválido → ValueError."""
-    texto = texto.strip()
-    return datetime.datetime.strptime(texto, "%d/%m/%Y").date() if texto else None
+    return data_do_texto(texto)
 
 
 class FichaDevolucao(QObject):
@@ -61,7 +61,6 @@ class FichaDevolucao(QObject):
         self.pdfs_novos: list[Path] = []   # escolhidos agora, copiados ao salvar
         self.n_linhas = LINHAS_PESAGEM
         self.n_lotes = 1
-        self.confirmou_nome_novo = False
         self.gravou = False
         self.valores: dict = {}
         self.pode_editar = True
@@ -80,7 +79,6 @@ class FichaDevolucao(QObject):
         self.nomes = self.repo.nomes_usados()
         self.pdfs = list(d.pdfs)
         self.pdfs_novos = []
-        self.confirmou_nome_novo = False
         self.gravou = self.alterado = False
         self._erros = []
         self.valores = {
@@ -215,8 +213,7 @@ class FichaDevolucao(QObject):
         self.valores[campo] = valor
         self.alterado = True
         if campo == "cliente":
-            self.confirmou_nome_novo = False
-        self.mudou.emit()
+            self.mudou.emit()
 
     @Slot(str, result="QVariantList")
     def sugestoes(self, texto: str) -> list[str]:
@@ -233,10 +230,6 @@ class FichaDevolucao(QObject):
         if erros:
             self._mostrar_erros(erros)
             return False
-        if padronizacao.nome_novo(devolucao.cliente, self.nomes) and not self.confirmou_nome_novo:
-            if not self.pergunta_nome_novo(devolucao.cliente.strip()):
-                return False
-            self.confirmou_nome_novo = True
         try:
             resultado = conflito.gravar(
                 self.janela, f"RRDM {devolucao.numero}",
@@ -344,19 +337,6 @@ class FichaDevolucao(QObject):
     def _mostrar_erros(self, erros: list[str]) -> None:
         self._erros = erros
         self.mudou.emit()
-
-    def pergunta_nome_novo(self, nome: str) -> bool:
-        """Nome que ninguém usa: "Criar novo" ou "Voltar e escolher da lista"."""
-        lista = padronizacao.parecidos(nome, self.nomes)
-        texto = f"\"{nome}\" ainda não foi usado."
-        if lista:
-            texto += f"\n\nParecidos: {', '.join(lista)}"
-        caixa = QMessageBox(QMessageBox.Question, "Cliente / fornecedor novo", texto,
-                            parent=self.janela)
-        criar = caixa.addButton("Criar novo", QMessageBox.AcceptRole)
-        caixa.addButton("Voltar e escolher da lista", QMessageBox.RejectRole)
-        caixa.exec()
-        return caixa.clickedButton() is criar
 
     # --- Ler ---------------------------------------------------------------------------------
 

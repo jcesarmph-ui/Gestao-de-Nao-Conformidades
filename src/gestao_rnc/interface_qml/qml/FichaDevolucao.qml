@@ -52,13 +52,7 @@ Flickable {
                 icone: "delete"
                 onClicado: ficha.excluir()
             }
-            BotaoPrincipal {
-                visible: ficha.podeEditar
-                texto: "SALVAR"
-                cor: pagina.cor
-                implicitWidth: 220
-                onClicado: ficha.salvar()
-            }
+            BotaoSalvar { cor: pagina.cor }
         }
 
         // Faixa 0: 1 Identificação | 2 Recebimento.
@@ -343,14 +337,5 @@ Flickable {
                     Layout.columnSpan: 2; onClicado: ficha.escolherPdf() }
         }
 
-        Text {
-            visible: ficha.erros !== ""
-            text: ficha.erros
-            color: cor.erro
-            font.pixelSize: 16
-            font.bold: true
-            wrapMode: Text.Wrap
-            Layout.fillWidth: true
-        }
     }
 }

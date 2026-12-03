@@ -72,6 +72,7 @@ def logo_com_letra_preta(origem: Path) -> Path:
 
 class Ponte(QObject):
     mudou = Signal()          # dados do painel mudaram
+    avisou = Signal(str, bool)   # aviso rápido por cima da janela (texto, deu certo?)
     temaMudou = Signal()      # noqa: N815 — nomes em camelCase, como o QML espera
     pediuPagina = Signal(int)  # noqa: N815 — clique no menu: a janela troca a página
     paginaMudou = Signal()    # noqa: N815
@@ -129,6 +130,10 @@ class Ponte(QObject):
     def icone(self, nome: str, cor: str) -> QUrl:
         """Ícone Material pintado na cor pedida (arquivo na pasta temporária)."""
         return QUrl.fromLocalFile(str(arquivo_do_icone(nome, cor)))
+
+    @Slot(str, bool)
+    def avisar(self, texto: str, certo: bool) -> None:
+        self.avisou.emit(texto, certo)
 
     @Slot()
     def trocarTema(self) -> None:  # noqa: N802

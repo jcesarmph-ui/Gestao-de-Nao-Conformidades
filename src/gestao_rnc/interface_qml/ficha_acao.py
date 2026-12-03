@@ -38,6 +38,7 @@ from gestao_rnc.regras.acao_corretiva import (
     verificar_eficacia_em,
 )
 from gestao_rnc.regras.codigos import DEFEITOS, defeito_por_extenso
+from gestao_rnc.regras.datas import data_do_texto
 from gestao_rnc.regras.licao import da_acao
 from gestao_rnc.regras.rnc import Rnc
 
@@ -350,7 +351,7 @@ class FichaAcao(QObject):
             if not texto:
                 return None
             try:
-                return datetime.datetime.strptime(texto, "%d/%m/%Y").date()
+                return data_do_texto(texto)
             except ValueError:
                 erros.append(f"{nome}: data inválida, use dd/mm/aaaa.")
                 return None

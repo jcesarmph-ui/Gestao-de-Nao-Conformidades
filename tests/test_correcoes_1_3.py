@@ -92,10 +92,7 @@ def test_indicadores_e_painel_atualizam_ao_salvar(app, repo, tmp_path):
     janela.ficha.definir("cliente", "Cliente Alfa")
     janela.ficha.definir("defeito", "SUP-01")
     janela.ficha.definir("quantidade", "100")
-    monkey_caixa = janela.ficha.pergunta_nome_novo
-    janela.ficha.pergunta_nome_novo = lambda nome: True
     assert janela.ficha.salvar()
-    janela.ficha.pergunta_nome_novo = monkey_caixa
     depois = {c["nome"]: c["valor"] for c in janela.pagina_indicadores.indicadores.cartoes}
     assert antes["RNCs"] == "0" and depois["RNCs"] == "1"
     assert [b["nome"] for b in janela.pagina_indicadores.indicadores.pareto] == [

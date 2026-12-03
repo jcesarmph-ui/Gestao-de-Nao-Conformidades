@@ -15,6 +15,7 @@ from gestao_rnc.dados.repositorio import ErroDeValidacao, Repositorio
 from gestao_rnc.interface_qml import conflito
 from gestao_rnc.regras.acao_corretiva import numero_por_extenso as numero_ac
 from gestao_rnc.regras.codigos import DEFEITOS, defeito_por_extenso
+from gestao_rnc.regras.datas import data_do_texto
 from gestao_rnc.regras.licao import AJUDA, Licao, conferir, pendencias
 
 
@@ -162,7 +163,7 @@ class FichaLicao(QObject):
         v, erros, data = self.valores, [], None
         if v["data"].strip():
             try:
-                data = datetime.datetime.strptime(v["data"].strip(), "%d/%m/%Y").date()
+                data = data_do_texto(v["data"])
             except ValueError:
                 erros.append("Data inválida, use dd/mm/aaaa.")
         base = self.licao

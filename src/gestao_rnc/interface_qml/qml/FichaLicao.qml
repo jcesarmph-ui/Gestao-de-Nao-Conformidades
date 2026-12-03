@@ -35,13 +35,7 @@ Flickable {
                 icone: "delete"
                 onClicado: ficha.excluir()
             }
-            BotaoPrincipal {
-                visible: ficha.podeEditar
-                texto: "SALVAR"
-                cor: pagina.cor
-                implicitWidth: 220
-                onClicado: ficha.salvar()
-            }
+            BotaoSalvar { cor: pagina.cor }
         }
         Text { text: ficha.dicas.ajuda; color: cor.dica; font.pixelSize: 15; font.italic: true
                wrapMode: Text.Wrap; Layout.fillWidth: true }
@@ -78,8 +72,6 @@ Flickable {
                     dica: "O que mudou no jeito de trabalhar (documentos, treinamento, dispositivos)" }
         }
 
-        Text { visible: ficha.erros !== ""; text: ficha.erros; color: cor.erro
-               font.pixelSize: 16; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true }
         Text { visible: ficha.pendentes !== ""; text: ficha.pendentes; color: cor.avisoTexto
                font.pixelSize: 15; wrapMode: Text.Wrap; Layout.fillWidth: true }
     }

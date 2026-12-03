@@ -104,13 +104,7 @@ Flickable {
                 icone: "delete"
                 onClicado: ficha.excluir()
             }
-            BotaoPrincipal {
-                visible: ficha.podeEditar
-                texto: "SALVAR"
-                cor: pagina.cor
-                implicitWidth: 220
-                onClicado: ficha.salvar()
-            }
+            BotaoSalvar { cor: pagina.cor }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -403,15 +397,6 @@ Flickable {
             }
         }
 
-        Text {
-            visible: ficha.erros !== ""
-            text: ficha.erros
-            color: cor.erro
-            font.pixelSize: 16
-            font.bold: true
-            wrapMode: Text.Wrap
-            Layout.fillWidth: true
-        }
         Text {
             visible: ficha.pendentes !== ""
             text: ficha.pendentes

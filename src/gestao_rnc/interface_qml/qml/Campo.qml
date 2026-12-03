@@ -33,6 +33,19 @@ Rectangle {
         function onCarregou() { campo.recarregar() }
     }
 
+    // Clicar em QUALQUER ponto da caixa (inclusive nas margens e abaixo da primeira linha) põe o
+    // cursor no campo: antes só o miolo do texto aceitava o clique e precisava clicar de novo.
+    MouseArea {
+        anchors.fill: parent
+        enabled: !campo.somenteLeitura
+        cursorShape: Qt.IBeamCursor
+        acceptedButtons: Qt.LeftButton
+        onPressed: (evento) => {
+            entrada.forceActiveFocus()
+            entrada.cursorPosition = entrada.length
+            evento.accepted = true
+        }
+    }
     TextEdit {
         id: entrada
         anchors.fill: parent

@@ -435,9 +435,7 @@ def test_rrdm_lotes_pdfs_e_linhas_extras(app, repo, tmp_path):
     janela.close()
 
 
-def test_rnc_varios_pdfs_com_remocao(app, repo, tmp_path, monkeypatch):
-    monkeypatch.setattr("gestao_rnc.interface_qml.ficha_rnc.FichaRnc.pergunta_nome_novo",
-                        lambda self, nome: True)
+def test_rnc_varios_pdfs_com_remocao(app, repo, tmp_path):
     repo.definir_pasta_pdfs(str(tmp_path / "pdfs"))
     janela = JanelaQml(repo, tmp_path)
     ficha = janela.ficha
@@ -457,4 +455,23 @@ def test_rnc_varios_pdfs_com_remocao(app, repo, tmp_path, monkeypatch):
     ficha.removerPdf(0)
     assert ficha._gravar()
     assert len(repo.pdfs_da_rnc(rnc.id)) == 1
+    janela.close()
+
+
+def test_datas_digitadas_do_jeito_que_der_e_cliente_novo_sem_caixa(app, repo, tmp_path):
+    from gestao_rnc.regras.datas import data_do_texto
+    dia = datetime.date(2026, 12, 3)
+    for texto in ("03/12/2026", "3/12/2026", "03/12/26", "03-12-2026", "03.12.2026",
+                  "03122026", "03/12/2026 14:30"):
+        assert data_do_texto(texto) == dia, texto
+    assert data_do_texto("  ") is None
+    with pytest.raises(ValueError):
+        data_do_texto("32/13/2026")
+    janela = JanelaQml(repo, tmp_path)
+    janela.ponte.abrirPagina(2)
+    janela.pagina_devolucoes.lista.abrir(0)
+    dev = janela.devolucao
+    dev.definir("cliente", "Cliente que ninguém usou")     # sem pergunta nenhuma
+    dev.definir("recebida", "3/12/26")
+    assert dev.salvar() and repo.listar_devolucoes()[0].recebida_em == dia
     janela.close()
